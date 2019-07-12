@@ -506,11 +506,11 @@ class VoltageGeneration(object):
         """
         config = np.array([list(self.electrode_grouping), config]).T
         coeffs = self.getCoefficientsForElVoltage(config, R)
-        print "coeffs without the RF:", coeffs
+        print("coeffs without the RF:", coeffs)
 
         config = np.vstack((config, [self.rf_electrodes, 1]))
         coeffs = self.getCoefficientsForElVoltage(config, R)
-        print "coeffs with the RF:", coeffs
+        print("coeffs with the RF:", coeffs)
 
         xx = coeffs[self.function_map['xx']]
         xy = coeffs[self.function_map['xy']]
@@ -527,6 +527,7 @@ class VoltageGeneration(object):
         ])
         print "Hessian:"
         print hessian
+
         w, v = sp.linalg.eigh(hessian)
         v = v.T
         sec_freqs = np.sqrt(2*w*elem_charge/(self.m*self.scale**2))/(2*np.pi)
