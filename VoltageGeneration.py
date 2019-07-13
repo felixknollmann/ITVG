@@ -79,9 +79,6 @@ def import_unit_potentials(
 
     interpolators_dict = {}
 
-    # flag for whether we've stored the lattice coordinates x, y, z
-    spaces_known = False
-
     for fname in files:
         grid_file_name_regex = r'^{}_(\d+)\.txt$'.format(name)
         regex_match = re.match(grid_file_name_regex, fname)
@@ -89,6 +86,9 @@ def import_unit_potentials(
         # not a grid file
         if m is None:
             continue
+
+        # flag for whether we've stored the lattice coordinates x, y, z
+        spaces_known = False
 
         electrode_num = int(regex_match.group(1))
         print('Importing electrode {}'.format(electrode_num))
