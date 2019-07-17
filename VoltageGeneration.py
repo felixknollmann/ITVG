@@ -76,7 +76,14 @@ def compute_pseudopot(e_field_arr, v_rf, mass, rf_omega, scale):
 
 
 def import_unit_potentials(
-        path, name, rf_electrodes, v_rf, mass, rf_omega, scale):
+    path,
+    name,
+    rf_electrodes,
+    v_rf,
+    mass,
+    rf_omega,
+    scale
+):
     """
     Import speciified grid files and return interpolators for each
     electrode giving the electric potential assuming 1V applied on the
@@ -84,6 +91,15 @@ def import_unit_potentials(
     which we give the pseudopotential.
 
     Grid files must be named as STEM_1.txt, STEM_2.txt, ...
+
+    Grid files must contain tab-separated values on each line,
+    with the schema
+
+        x, y, z, V, E_x, E_y, E_z
+
+    where x, y, z are position coordinates (in meters * `scale`),
+    V is the voltage (in volts), and E_{x,y,z} gives electric fields
+    in volts / (meters * scale).
 
     Parameters
     ----------
@@ -101,6 +117,11 @@ def import_unit_potentials(
         *angular* frequency of rf
     scale : number
         unit of length in grid files, in meters
+
+    Returns
+    -------
+    interpolators_dict : dict
+    spaces : tuple
     """
 
     cwd = os.getcwd()
@@ -128,7 +149,7 @@ def import_unit_potentials(
         with open(full_path, 'r') as f:
             csv_data = csv.reader(f, delimiter='\t')
             grid_file_data = np.array(list(csv_data)).astype(np.float32)
-            potential_arr = np.zeros((0, 4))  # x, y, z, V [potential or pseudopot]
+            potential_arr = np.zeros((0, 4))  # x, y, z, (pseudo)potential
 
             # TODO refactor this out and test
             if electrode_num not in rf_electrodes:
@@ -189,7 +210,7 @@ def rotate_coeffs(theta, aa, ab, bb):
 
 # Used as a default value for default constraints when generating fits
 #   so that not all low-order coefficients must be specified every time
-dflt_cons = [[
+default_constraints = [[
     ('x', 0), ('y', 0), ('z', 0),
     ("xx", 0), ("xy", 0), ("xz", 0), ("yy", 0), ("yz", 0), ("zz", 0)
 ]]
@@ -203,7 +224,7 @@ class VoltageGeneration(object):
     # Sets up the basic requirements for the generation of voltages
     def __init__(
             self, grid_path, grid_name, electrode_grouping, rf_electrodes,
-            order=4, f_cons=dflt_cons, custom_fit=None, m=40*amu,
+            order=4, f_cons=default_constraints, custom_fit=None, m=40*amu,
             rf_omega=2.*np.pi*46.E6, v_rf=[56], scale=1E-6,
             fit_ranges=[5e-6, 5e-6, 5e-6], rf_axis='y'):
         """
@@ -281,6 +302,11 @@ class VoltageGeneration(object):
             An iterable of pairs (electrode_num, voltage) specifying
             the voltage on each electrode. Omitted electroes are assumed
             to be at zero volts.
+
+        Returns
+        -------
+        potential : ndarray
+            1D array giving electric potential at the specified points.
         """
         points_arr = np.array(points)
         potential = np.zeros((len(points_arr), ))
@@ -362,7 +388,6 @@ class VoltageGeneration(object):
 
         el_vec = [[k, 1] for k in electrodes]
         pots = self.compute_potential(lattice_points, el_vec)  # This is a 1D list
-        p0 = self.compute_potential(r, el_vec)
 
         # F.T maps coefficient vector y to potentials in space
         # Therefore, inv(F.T) maps potentials in space to coefficients
@@ -379,7 +404,7 @@ class VoltageGeneration(object):
         Cpt = np.zeros((len(self.electrode_grouping), len(cons)))
         for i, el in enumerate(self.electrode_grouping):
             all_coeffs = self.get_electrode_coefficients(el, R)
-            Cpt[i] = [all_coeffs[self.function_map[k]] for (k, garbage) in cons]
+            Cpt[i] = [all_coeffs[self.function_map[k]] for k, _ in cons]
         return Cpt.T
 
     # Given a vector of points R, and constraints at those points, returns a matrix
@@ -395,7 +420,7 @@ class VoltageGeneration(object):
         return C[1::]
 
     def findControlVoltages(
-            self, R, cons=dflt_cons, bnds=(-np.inf, np.inf),
+            self, R, cons=default_constraints, bnds=(-np.inf, np.inf),
             tol=1E-15, pseudoCorrection=False, dv_weight=0, max_dv=1E6):
         """
         Given a list of points and coefficient unique constraints at those points,
@@ -475,14 +500,34 @@ class VoltageGeneration(object):
     # Given a point R and a list of electrodes of interest, computes the
     #   coefficients specified in coeffs (in plain text e.g. 'xz') and prints
     #   them. Useful for debugging purposes.
-    def printCoefficients(self, R, els, coeffs, printing=True):
+    def printCoefficients(self, R, electrodes, coeffs, printing=True):
+        """
+        Given a point, a list of electrodes, and a set of monomials,
+        return the coefficients on those monomials in the Taylor expansion
+        of the electric potential around the point.
+
+        Parameters
+        ----------
+        R : array-like, length 3
+            point around which to do expansion
+        electrodes : iterable
+            electrodes for which to find expansion coefficients
+        coeffs : iterable<str>
+            coefficients of interest
+        printing : boolean, optional
+            whether to print the results (useful for debugging)
+
+        Returns
+        -------
+
+        """
         R = np.array(R)
         retlist = []
-        for e in els:
+        for electrode in electrodes:
             coe = np.zeros((0, 1))
             if printing:
-                print("Electrode", e)
-            C = self.get_electrode_coefficients([e], R.reshape(3, -1).T)
+                print("Electrode", electrode)
+            C = self.get_electrode_coefficients([electrode], R.reshape(-1, 3))
             for co in coeffs:
                 if printing:
                     print(co, C[self.function_map[co]])
@@ -614,7 +659,7 @@ class VoltageGeneration(object):
         raise DeprecationWarning("use ungroup_configuration instead!")
         return self.ungroup_configuration(voltages_grouped)
 
-    def createCustomFit(self, terms, dflt_cons):
+    def createCustomFit(self, terms, default_constraints):
         """
         Given a list of tuples, coeffs, generates a fit function dict
           containing all of those coefficients.
@@ -629,7 +674,7 @@ class VoltageGeneration(object):
         fdict = {'x': x, 'y': y, 'z': z}
 
         dictout = collections.OrderedDict()
-        for ident, _ in dflt_cons[0]:
+        for ident, _ in default_constraints[0]:
             flist = []
             for c in ident:
                 flist += [fdict[c]]
