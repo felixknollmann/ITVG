@@ -44,6 +44,37 @@ def get_spaces(lattice_data):
     return tuple(spaces_list), tuple(dimensions_list)
 
 
+def compute_pseudopot(e_field_arr, v_rf, mass, rf_omega, scale):
+    """
+    Parameters
+    ----------
+    e_field_arr : array_like, shape (N, 3)
+        electric field per unit voltage on rf electrode, at N points.
+        In units of ( V / (scale * m) ) / V = 1/(scale * m).
+        (e.g. for scale = 1e-6, this is 1/um.)
+    v_rf  number
+        rf amplitude, in volts
+    mass : number
+        ion mass, in kg
+    rf_omega : number
+        rf angular frequency
+    scale : number
+        length unit used for e_field_arr, in meters
+
+    Returns
+    -------
+    pseudopot_arr : ndarray, shape (N,)
+        pseudopotential in volts at those N points.
+    """
+    e_field_ndarr = np.array(e_field_arr)
+    e_field_squared_arr = np.sum(e_field_ndarr**2, axis=1)
+
+    # phi_pseudo = q E^2 / (4 m omega_rf^2)
+    return ELEM_CHARGE * (e_field_squared_arr * v_rf**2) \
+        / (4 * mass * rf_omega**2) \
+        * 1/scale**2
+
+
 def import_unit_potentials(
         path, name, rf_electrodes, v_rf, mass, rf_omega, scale):
     """
@@ -69,7 +100,7 @@ def import_unit_potentials(
     rf_omega : number
         *angular* frequency of rf
     scale : number
-        unit of length in grid files
+        unit of length in grid files, in meters
     """
 
     cwd = os.getcwd()
@@ -103,18 +134,14 @@ def import_unit_potentials(
             if electrode_num not in rf_electrodes:
                 potential_arr = grid_file_data[:, 0:4]
             else:
-                # V/m for 1 V; alternatively (V/m)/V
                 e_field_arr = grid_file_data[:, 4:7]
+                pseudopot = compute_pseudopot(
+                    e_field_arr, v_rf, mass, rf_omega, scale)
 
-                # in (V/m)^2 / V^2
-                e_field_squared_arr = np.sum(e_field_arr**2, axis=1)
-
-                # phi_pseudo = q E^2 / (4 m omega_rf^2)
-                pseudopot = ELEM_CHARGE * (e_field_squared_arr * v_rf**2) \
-                                / (4 * mass * rf_omega**2) \
-                                * 1/scale**2
-
-                potential_arr = np.concatenate([grid_file_data[:, 0:3], pseudopot.reshape(-1, 1)], axis=1)
+                potential_arr = np.concatenate(
+                    [grid_file_data[:, 0:3], pseudopot.reshape(-1, 1)],
+                    axis=1
+                )
 
             if not spaces_known:
                 spaces, dimensions = get_spaces(grid_file_data)
@@ -305,7 +332,7 @@ class VoltageGeneration(object):
         elconfig = []
         for el in self.rf_electrodes:
             elconfig.append([el, 1])
-        pots = self.computePotential(allPts, elconfig)
+        pots = self.compute_potential(allPts, elconfig)
         minloc = np.argmin(pots)
         return allPts[minloc]
 
@@ -334,8 +361,8 @@ class VoltageGeneration(object):
         lattice_points = cartesian_product_ysort(xpts, ypts, zpts)
 
         el_vec = [[k, 1] for k in electrodes]
-        pots = self.computePotential(lattice_points, el_vec)  # This is a 1D list
-        p0 = self.computePotential(r, el_vec)
+        pots = self.compute_potential(lattice_points, el_vec)  # This is a 1D list
+        p0 = self.compute_potential(r, el_vec)
 
         # F.T maps coefficient vector y to potentials in space
         # Therefore, inv(F.T) maps potentials in space to coefficients
@@ -454,11 +481,11 @@ class VoltageGeneration(object):
         for e in els:
             coe = np.zeros((0, 1))
             if printing:
-                print "Electrode", e
+                print("Electrode", e)
             C = self.get_electrode_coefficients([e], R.reshape(3, -1).T)
             for co in coeffs:
                 if printing:
-                    print co, C[self.function_map[co]]
+                    print(co, C[self.function_map[co]])
                 coe = np.vstack((coe, C[self.function_map[co]]))
             retlist.append(coe)
         return retlist
@@ -525,14 +552,14 @@ class VoltageGeneration(object):
             [.5*xy, yy, .5*yz],
             [.5*xz, .5*yz, zz]
         ])
-        print "Hessian:"
-        print hessian
+        print("Hessian:")
+        print(hessian)
 
         w, v = sp.linalg.eigh(hessian)
         v = v.T
         sec_freqs = np.sqrt(2*w*elem_charge/(self.m*self.scale**2))/(2*np.pi)
-        print "Frequencies in Hz:", sec_freqs
-        print "Corresponding axes (as row vectors):\n", v
+        print("Frequencies in Hz:", sec_freqs)
+        print("Corresponding axes (as row vectors):\n", v)
         # print "Tilt of each eigenvector relative to +x in x-z plane:\n", \
         #   (np.arctan(v[:, 2]/v[:, 0])*180/np.pi).reshape(3, -1)
 
