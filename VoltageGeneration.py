@@ -136,7 +136,7 @@ def import_unit_potentials(
         regex_match = re.match(grid_file_name_regex, fname)
 
         # not a grid file
-        if m is None:
+        if regex_match is None:
             continue
 
         # flag for whether we've stored the lattice coordinates x, y, z
