@@ -148,7 +148,7 @@ def import_unit_potentials(
         full_path = os.path.join(path, fname)
         with open(full_path, 'r') as f:
             csv_data = csv.reader(f, delimiter='\t')
-            grid_file_data = np.array(list(csv_data)).astype(np.float32)
+            grid_file_data = np.array(list(csv_data), dtype=np.float32)
             potential_arr = np.zeros((0, 4))  # x, y, z, (pseudo)potential
 
             # TODO refactor this out and test
