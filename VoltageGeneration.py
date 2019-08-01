@@ -280,6 +280,61 @@ class VoltageGeneration(object):
         self.coeff_cache = {}
         self.prev_voltages = np.zeros((len(self.electrode_grouping, )))
 
+    def is_coord_in_bounds(self, position):
+        """
+        Check whether the given coordinate is within the buonds
+        of our grid files.
+
+        Parameters
+        ----------
+        position : array_like, shape (3,)
+            Coordinates to check.
+
+        Returns
+        -------
+        in_bounds : boolean
+            True if within bounds in all three dimensions, else false.
+        """
+        in_x, in_y, in_z = [
+            min(self.spaces[i]) <= position[i] <= max(self.spaces[i])
+            for i in range(3)
+        ]
+
+        return in_x and in_y and in_z
+
+    def evaluate_f_vector(self, positions):
+        """
+        Evaluate the basis functions in self.Fvec (typically trivariate
+        monomials) on some set of 3D coordinates. 
+
+        Parameters
+        ----------
+        positions : array_like, shape (k1, k2, ..., kn, 3)
+            A stack of 3D coordinates (i.e. a reshaped matrix
+            of 3D coordinates, length k1 * k2 * ... * kn)
+
+        Returns
+        -------
+        f_tensor : ndarray, shape (k1, k2, ..., kn, len_fvec)
+            A correspondingly shaped stack of vectors [f1(r), f2(r), ...]
+            giving the value of each function in self.Fvec applied
+            to each 3D coordinate.
+        """
+        positions_arr = np.array(positions)
+
+        # positions as a list of 3D coordinates
+        positions_matrix = positions_arr.reshape(-1, 3)
+
+        f_matrix = np.array([
+            [fit_func(position) for fit_func in self.Fvec]
+            for position in positions_matrix
+        ])
+
+        num_fs = len(self.Fvec)
+        f_tensor = f_matrix.reshape(positions_arr.shape[:-1] + (num_fs,))
+
+        return f_tensor
+
     def set_electrode_grouping(electrode_grouping):
         """
         Allows the electrode grouping to be changed,
@@ -364,12 +419,35 @@ class VoltageGeneration(object):
 
     def get_electrode_coefficients(self, electrodes, R):
         """
+        Given a list of electrodes, find the Taylor coefficients of the
+        resulting potential in a neighborhood of a specified point R
+        by fitting to values in a lattice around R spaced as the grid files
+        and extending amounts specified by self.fit_ranges.
+
+        Parameters
+        ----------
+        TODO
+
+        Returns
+        -------
+        TODO
+
+        Raises
+        ------
+        ValueError
+            If the given coordinate is not in bounds.
+
+        Sam comments
+        ------------
         Given a list of electrodes tied together, this function fits
         the potentials in a small cube around point R.
         Electrodes have unit voltage applied, returns a vector of coefficients.
         """
         r = np.array(R).reshape(-1, 3)
         assert r.shape == (1, 3)
+
+        if not self.is_coord_in_bounds(r.reshape(3)):
+            raise ValueError("Coordinates {} not in bounds".format(R))
 
         # check the cache
         myKey = str(electrodes)+str(r)
@@ -389,12 +467,26 @@ class VoltageGeneration(object):
         el_vec = [[k, 1] for k in electrodes]
         pots = self.compute_potential(lattice_points, el_vec)  # This is a 1D list
 
-        # F.T maps coefficient vector y to potentials in space
-        # Therefore, inv(F.T) maps potentials in space to coefficients
-        Fmtrx = self.evalFvec((lattice_points-r).T)
-        temp = np.dot(la.pinv(np.array(Fmtrx).T), pots)
-        self.coeff_cache[myKey] = temp
-        return temp
+        # To get coefficients a[i] for basis functions f[i] : R3 => R
+        # producing a fit to a function phi : R3 => R, as
+        #
+        # phi ~ sum_i a[i] * f[i](r)  
+        #
+        # given values on some set of points r[j],
+        # define matrix F[i, j] = f[i](r[j])
+        # so that F.T[j, i] . a[i] ~ phi(r[j]).
+        #
+        # Intuitively, we should be able to find a[i] by some matrix inverse.
+        # Indeed, we use the matrix pseudoinverse A^+, which by definition
+        # is the matrix such that for any least squares problem Ax ~ b
+        # x = A^+ b is the solution.
+
+        f_matrix_transpose = self.evaluate_f_vector(lattice_points - r)
+        f_pinv = la.pinv(f_matrix_transpose)  # pinv commutes with transposition
+        coeff_fit = np.dot(f_pinv, pots)
+
+        self.coeff_cache[myKey] = coeff_fit
+        return coeff_fit
 
     # Given a point R, generates a matrix C which maps voltages
     #   to observed coefficients at the point R, where the coefficients
@@ -508,7 +600,7 @@ class VoltageGeneration(object):
 
         Parameters
         ----------
-        R : array-like, length 3
+        R : array_like, length 3
             point around which to do expansion
         electrodes : iterable
             electrodes for which to find expansion coefficients
@@ -549,16 +641,56 @@ class VoltageGeneration(object):
             retcoeffs += coe.reshape(-1)
         return retcoeffs
 
+    def compute_potential_fit(self, R, points, electrode_config):
+        """
+        Given a Taylor expansion point R and some electrode configuration,
+        compute the (Taylor-fitted-at-R) potential at a series of points.
+
+        Parameters
+        ----------
+        R : array_like, shape (3,)
+            Taylor expansion point
+        points : array_like, shape (K, 3)
+            K points at which to find the (fitted) potential.
+        electrode_config : iterable
+            Electrode configuration (assignments of voltages to electrodes)
+            given as an iterable of pairs (electrode_num, voltage)
+
+        Returns
+        -------
+        potentials : ndarray, shape (K,)
+            Electric potential at each specified point computed
+            from the fit at R.
+        """
+        R = np.array(R).reshape(1, 3)
+
+        potentials = np.zeros((len(points),))
+        for electrode, voltage in electrode_config:
+            # basis function coefficients in fit at R
+            electrode_coeffs = self.get_electrode_coefficients([electrode], R)
+
+            # values of the basis functions
+            electrode_f_matrix = self.evaluate_f_vector(points - R)
+            potentials += voltage * electrode_f_matrix.dot(electrode_coeffs)
+        
+        return potentials
+
     # Given a point R to expand around and an electrode configuration
     #   el_pots, computes the potential at all points according to the
     #   fit to the potential data
     def computePotentialFit(self, R, points, el_pots):
+        raise DeprecationWarning('Use reimplementation `compute_potential_fit`'
+            'instead')
+
         R = np.array(R)
         pot_out = np.zeros((len(points), ))
         for el, Vapp in el_pots:
             c = self.get_electrode_coefficients([el], R.reshape(3, -1).T)
             Fmtrx = np.array(self.evalFvec((points-R).T))
+            print(Fmtrx.T)
+
             pot_out += Fmtrx.T.dot(c)*Vapp
+            print(el, Fmtrx.T.dot(c)*Vapp)
 
         return pot_out
 
