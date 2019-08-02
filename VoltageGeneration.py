@@ -1,5 +1,5 @@
 """
-This module generates electrode votlage sets (i.e. waveforms)
+This module generates electrode voltage sets (i.e. waveforms)
 """
 
 import collections
@@ -46,13 +46,16 @@ def get_spaces(lattice_data):
 
 def compute_pseudopot(e_field_arr, v_rf, mass, rf_omega, scale):
     """
+    Compute the pseudopotential at N points given the electric field
+    produced by 1 Vdc on the electrode at those same points.
+
     Parameters
     ----------
     e_field_arr : array_like, shape (N, 3)
         electric field per unit voltage on rf electrode, at N points.
         In units of ( V / (scale * m) ) / V = 1/(scale * m).
         (e.g. for scale = 1e-6, this is 1/um.)
-    v_rf  number
+    v_rf : number
         rf amplitude, in volts
     mass : number
         ion mass, in kg
@@ -114,7 +117,7 @@ def import_unit_potentials(
     mass : number
         ion mass, in kg
     rf_omega : number
-        *angular* frequency of rf
+        *angular* frequency of rf, in rad/s
     scale : number
         unit of length in grid files, in meters
 
@@ -216,9 +219,6 @@ default_constraints = [[
 ]]
 
 
-# =========
-# needs clearance lmao
-
 class VoltageGeneration(object):
 
     # Sets up the basic requirements for the generation of voltages
@@ -233,19 +233,34 @@ class VoltageGeneration(object):
 
         All electrodes are specified by their grid file numbers.
 
-        grid_path -- path to grid files
-        grid_name -- name stem of grid files
-        electrode_grouping -- list of lists giving electrodes tied together.
-        rf_electrodes -- iterable of rf electrodes
-        order -- maximum polynomial order to do fits with
-        f_cons -- default constraints to use in all fits unless overridden
-        custom_fit -- ???
-        m -- ion mass, in kg
-        rf_omega -- angular frequency of rf
-        v_rf -- rf voltage amplitudes (currently must be 1-element list)
-        scale -- length units of grid files, in meter
-        fit_ranges -- (half the) size of region in which to do polynomial fits
-        rf_axis -- trap axis ('x', 'y', 'z')
+        Parameters
+        ----------
+        grid_path : string
+            path to grid files
+        grid_name : string
+            name stem of grid files
+        electrode_grouping : iterable<iterable<int>>
+            list of lists giving electrodes tied together.
+        rf_electrodes : iterable<int>
+            iterable of rf electrodes
+        order : int
+            maximum polynomial order to do fits with
+        f_cons : ???
+            default constraints to use in all fits unless overridden
+        custom_fit : ???
+            ???
+        m : number
+            ion mass, in kg
+        rf_omega : number
+            angular frequency of rf, in rad/s
+        v_rf : iterable
+            rf voltage amplitudes (currently must be 1-element list)
+        scale : number
+            length units of grid files, in meters (typically 1e-6)
+        fit_ranges : array_like, shape (3,)
+            (half the) dimensions of region in which to do polynomial fits
+        rf_axis : one of {'x', 'y', 'z'}
+            trap axis (currently only supports 'y'), TODO
         """
 
         self.rf_electrodes = tuple(rf_electrodes)
@@ -263,6 +278,8 @@ class VoltageGeneration(object):
 
         if rf_axis not in ['x', 'y', 'z']:
             raise ValueError('rf axis not x, y, or z')
+        if rf_axis != 'y':
+            raise NotImplementedError('support for non-y axes not yet built')
         self.rf_axis = rf_axis
 
         self.electrode_grouping = electrode_grouping
@@ -449,6 +466,7 @@ class VoltageGeneration(object):
         if not self.is_coord_in_bounds(r.reshape(3)):
             raise ValueError("Coordinates {} not in bounds".format(R))
 
+        # TODO make this a proper LRU cache
         # check the cache
         myKey = str(electrodes)+str(r)
         if myKey in self.coeff_cache.keys():
@@ -611,7 +629,7 @@ class VoltageGeneration(object):
 
         Returns
         -------
-
+        ?????
         """
         R = np.array(R)
         retlist = []
@@ -788,6 +806,7 @@ class VoltageGeneration(object):
         return ungrouped
 
     def ungroupConfiguration(self, voltages_grouped):
+        # for backwards compatibility only
         raise DeprecationWarning("use ungroup_configuration instead!")
         return self.ungroup_configuration(voltages_grouped)
 
