@@ -3,15 +3,13 @@ import unittest
 import collections
 import numpy as np
 
-import VoltageGeneration
-from VoltageGeneration import VoltageGeneration as vg_class
-
+from VoltageGeneration import *
 
 class ITVGHelpersTestCase(unittest.TestCase):
     def testComputePseudopotMultiple(self):
         """Test that we can handle multiple points"""
         e_field_arr = np.zeros((131, 3))
-        computed_pseudopot = VoltageGeneration.compute_pseudopot(
+        computed_pseudopot = compute_pseudopot(
             e_field_arr, 1, 1, 1, 1)
 
         self.assertEqual(len(computed_pseudopot), 131)
@@ -28,9 +26,9 @@ class ITVGHelpersTestCase(unittest.TestCase):
         rf_omega = 1
         scale = 1
 
-        computed_pseudopot = VoltageGeneration.compute_pseudopot(
+        computed_pseudopot = compute_pseudopot(
             e_field_arr, v_rf, mass, rf_omega, scale)
-        expected_pseudopot = VoltageGeneration.ELEM_CHARGE \
+        expected_pseudopot = ELEM_CHARGE \
             * np.array([0, 169, 1681]) / 4
 
         np.testing.assert_equal(computed_pseudopot, expected_pseudopot)
@@ -42,9 +40,9 @@ class ITVGHelpersTestCase(unittest.TestCase):
         rf_omega = 1
         scale = 1
 
-        computed_pseudopot = VoltageGeneration.compute_pseudopot(
+        computed_pseudopot = compute_pseudopot(
             [[3, 4, -12]], v_rf, mass, rf_omega, scale)
-        expected_pseudopot = VoltageGeneration.ELEM_CHARGE * v_rf**2 \
+        expected_pseudopot = ELEM_CHARGE * v_rf**2 \
             * np.array([169]) / 4
 
         np.testing.assert_equal(computed_pseudopot, expected_pseudopot)
@@ -56,9 +54,9 @@ class ITVGHelpersTestCase(unittest.TestCase):
         rf_omega = 1
         scale = 1
 
-        computed_pseudopot = VoltageGeneration.compute_pseudopot(
+        computed_pseudopot = compute_pseudopot(
             [[3, 4, -12]], v_rf, mass, rf_omega, scale)
-        expected_pseudopot = VoltageGeneration.ELEM_CHARGE / mass \
+        expected_pseudopot = ELEM_CHARGE / mass \
             * np.array([169]) / 4
 
         np.testing.assert_equal(computed_pseudopot, expected_pseudopot)
@@ -70,12 +68,31 @@ class ITVGHelpersTestCase(unittest.TestCase):
         rf_omega = 1
         scale = 13
 
-        computed_pseudopot = VoltageGeneration.compute_pseudopot(
+        computed_pseudopot = compute_pseudopot(
             [[3, 4, -12]], v_rf, mass, rf_omega, scale)
-        expected_pseudopot = VoltageGeneration.ELEM_CHARGE \
+        expected_pseudopot = ELEM_CHARGE \
             * np.array([169]) / 4 / scale**2
 
         np.testing.assert_equal(computed_pseudopot, expected_pseudopot)
+
+    def testRotateCoeffsIdentity(self):
+        """The identity shouldn't be affected by coordinate rotation"""
+        rotated_identity = rotate_coeffs(np.radians(45), 1, 0, 1)
+        np.testing.assert_almost_equal(rotated_identity, [1, 0, 1])
+
+    def testRotateCoeffsZero(self):
+        rotated_pauli_z = rotate_coeffs(0, 1, 0, -1)
+        np.testing.assert_equal(rotated_pauli_z, [1, 0, -1])
+
+    def testRotateCoeffsPi(self):
+        """Pi rotation shouldn't do anything to quadratic forms."""
+        rotated_pauli_z = rotate_coeffs(np.radians(180), 1, 0, -1)
+        np.testing.assert_almost_equal(rotated_pauli_z, [1, 0, -1])
+
+    def testRotateCoeffsHalfPi(self):
+        """Pi/2 rotation should swap eigenvectors"""
+        rotated_pauli_z = rotate_coeffs(np.radians(90), 1, 0, -1)
+        np.testing.assert_almost_equal(rotated_pauli_z, [-1, 0, 1])
 
 if __name__ == '__main__':
     unittest.main()
