@@ -386,17 +386,38 @@ class VoltageGeneration(object):
             potential += voltage * self.unit_potentials[electrode_num](points_arr)
         return potential
 
-    def computePotential(self, pts, el_pots=[]):
-        raise DeprecationWarning("Use compute_potential instead!")
-        return self.compute_potential(pts, el_pots)
+    def compute_fitted_potential(self, points, R, coeffs):
+        """
+        Given the Taylor expansion coefficient fit values of the potential
+        around some point R, find the ideal (fitted) potential at some points.
 
+        Parameters
+        ----------
+        points : array_like, shape (N, 3)
+            N points at which to compute the fitted potential,
+            in grid file units (meter * self.scale)
+        R : array_like, reshapable to (3,)
+            expansion point
+        coeffs : array_like
+            fit coefficient values, one per basis function, in the order
+            given by self.Fvec
+
+        Returns
+        -------
+        fitted_potentials : ndarray, shape (N,)
+            Value of the fitted potential function at the N points.
+        """
+        f_matrix = self.evaluate_f_vector(points - R)
+        return electrode_f_matrix.dot(coeffs)
+        
     # Given a point to perform the expansion around, compute the minimum
     #   of the pseudopotential
     def findPseudoMinima(self, R, tol=EPSILON):
         coeffs = self.get_electrode_coefficients(self.rf_electrodes, R)
 
         def potential_function(pt):
-            return np.dot(np.array(self.evalFvec((pt-R).T)).T, coeffs)
+            return self.compute_fitted_potential(pt, R, coeffs)
+            # return np.dot(np.array(self.evalFvec((pt-R).T)).T, coeffs)
 
         result = sciopt.minimize(potential_function, R, tol=tol)
         return result.x
@@ -412,7 +433,8 @@ class VoltageGeneration(object):
         coeffs = self.get_electrode_coefficients(self.rf_electrodes, R)
 
         def potential_function(point):
-            return np.dot(np.array(self.evalFvec((point - R).T)).T, coeffs)
+            return self.compute_fitted_potential(pt, R, coeffs)
+            # return np.dot(np.array(self.evalFvec((point - R).T)).T, coeffs)
 
         def potential_function_radial(point):
             return potential_function(np.array([point[0], r[1], point[1]]))
@@ -443,11 +465,17 @@ class VoltageGeneration(object):
 
         Parameters
         ----------
-        TODO
+        electrodes : iterable<int>
+            Electrodes tied together, specified as grid file numbers.
+        R : array_like, shape (3,)
+            Taylor expansion point.
 
         Returns
         -------
-        TODO
+        coeff_fit : ndarray, shape (len_fvec,)
+            Fitted coefficients for the Taylor expansion of the electric
+            potential around R when specified electrodes are have unit
+            voltage applied, specified in the order in self.Fvec
 
         Raises
         ------
@@ -649,7 +677,7 @@ class VoltageGeneration(object):
     #   specified in coeffs and returns them. Useful for simulations.
     def voltageToCoefficients(self, R, voltages, coeffs):
         R = np.array(R)
-        config = self.ungroupConfiguration(voltages)
+        config = self.ungroup_configuration(voltages)
         retcoeffs = np.zeros((len(coeffs), ))
         for el, v in config:
             coe = np.zeros((0, ))
