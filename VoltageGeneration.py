@@ -226,7 +226,7 @@ class VoltageGeneration(object):
             self, grid_path, grid_name, electrode_grouping, rf_electrodes,
             order=4, f_cons=default_constraints, custom_fit=None, m=40*amu,
             rf_omega=2.*np.pi*46.E6, v_rf=[56], scale=1E-6,
-            fit_ranges=[5e-6, 5e-6, 5e-6], rf_axis='y'):
+            fit_ranges=[5e-6, 30e-6, 5e-6], rf_axis='y'):
         """
         Initialize a voltage generation object based on specified grid
         files, which must be named `<GRIDNAME>_<ELECTRODE_NUM>.txt`.
