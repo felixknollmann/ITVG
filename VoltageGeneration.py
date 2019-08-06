@@ -268,6 +268,7 @@ class VoltageGeneration(object):
         self.rf_omega = rf_omega
         self.v_rf = v_rf[0]
         self.scale = scale
+        self.trap_length_scale = 20e-6 / scale
 
         self.unit_potentials, self.spaces = import_unit_potentials(
             grid_path, grid_name, self.rf_electrodes, self.v_rf, self.m,
@@ -290,7 +291,7 @@ class VoltageGeneration(object):
             self.fit_functions = self.createCustomFit(custom_fit, f_cons)
         self.fit_functions['const'] = lambda R: 1  # DC offset
 
-        self.function_map = {k: i for (i, k) in enumerate(self.fit_functions.keys())}
+        self.function_map = {k: ind for (ind, k) in enumerate(self.fit_functions.keys())}
         self.Fvec = [self.fit_functions[k] for k in self.fit_functions.keys()]
         self.evalFvec = lambda Rin: [Fs(Rin)*np.ones(np.shape(Rin)[1]) for Fs in self.Fvec]
 
@@ -582,6 +583,8 @@ class VoltageGeneration(object):
         #   multiple points, into the vector y
         target_coeffs = np.zeros(1)
         pseudo_coeffs = np.zeros(1)
+        order_coeffs = np.zeros(1)
+
         for i in range(0, np.shape(R)[0]):
             target_cons = {}
             # Populate the vector with the constraints
@@ -592,20 +595,39 @@ class VoltageGeneration(object):
             #   instead of all of the coefficients
             mask_vec = np.zeros((len(self.fit_functions.keys()), 1), dtype=bool)
             target_vec = np.zeros((len(self.fit_functions.keys()), 1))
+            order_vec = np.zeros((len(self.fit_functions.keys()), 1), dtype=int)
 
             for k in target_cons.keys():
-                target_vec[self.function_map[k]] = target_cons[k]
-                mask_vec[self.function_map[k]] = True
+                # canonical integer associated with the constraint
+                # (e.g. 'xx' might be the 4th constraint)
+                constraint_index = self.function_map[k]
+                target_vec[constraint_index] = target_cons[k]
+                mask_vec[constraint_index] = True
+                order_vec[constraint_index] = 0 if k == 'const' else len(k)
 
-            target_vec = np.reshape(target_vec[mask_vec], (len(target_vec[mask_vec]), 1))
+            target_vec = np.reshape(target_vec[mask_vec], (-1, 1))
+            order_vec = np.reshape(order_vec[mask_vec], (-1, 1))
             target_coeffs = np.vstack((target_coeffs, target_vec))
+            order_coeffs = np.vstack((order_coeffs, order_vec))
 
         target_coeffs = target_coeffs[1::]
+
+        # we normalize coefficients based on the order of their monomial
+        # quadratic gets multiplied by d^2, quartic by d^4, etc.
+        # where d = self.trap_length_scale is a characteristic length scale
+        # of the trap
+        # intuition: the badness of an error should correspond to errors in
+        # the generated potential; also, this normalization makes our code
+        # dimensionally correct.
+        normalization_vec = np.power(self.trap_length_scale, order_coeffs[1::])
 
         def cost(voltages):
             voltages = voltages.reshape(len(voltages), -1)
             realized = C.dot(voltages)
-            sq_diff = la.norm((realized.reshape(-1)-target_coeffs.reshape(-1)))
+            sq_diff = la.norm(
+                (realized.reshape(-1)-target_coeffs.reshape(-1)) \
+                    * normalization_vec.reshape(-1)
+            )
             dv = la.norm(self.prev_voltages-voltages)
             total_cost = sq_diff + dv*dv_weight
             return total_cost
