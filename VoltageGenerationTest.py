@@ -94,5 +94,23 @@ class ITVGHelpersTestCase(unittest.TestCase):
         rotated_pauli_z = rotate_coeffs(np.radians(90), 1, 0, -1)
         np.testing.assert_almost_equal(rotated_pauli_z, [-1, 0, 1])
 
+    def testRotateCoeffsQuarterPi(self):
+        """Clockwise pi/4 rotation of [[1,0],[0,-1]] axes
+        should give -X = [[0,-1],[-1,0]]."""
+        rotated_pauli_z = rotate_coeffs(np.radians(45), 1, 0, -1)
+
+        # [x, z] . (-X) . [x,z]^T = -2xz; note factor of 2!
+        np.testing.assert_almost_equal(rotated_pauli_z, [0, -2, 0])
+
+class VoltageGenerationTestCase(unittest.TestCase):
+    def testObjectInstantiation(self):
+        vg = VoltageGeneration('testgridfiles', 'TestGridFiles', [[1]], [2], scale=1e-6, verbose=False)
+
+    def testGetElectrodeCoefficients(self):
+        vg = VoltageGeneration('testgridfiles', 'TestGridFiles', [[1]], [2], order=2, scale=1e-6, verbose=False)
+        yy_coeff_index = vg.function_map['yy']
+        yy_coeff = vg.get_electrode_coefficients([1], [0,0,0])[yy_coeff_index]
+        self.assertAlmostEqual(yy_coeff, 1)
+
 if __name__ == '__main__':
     unittest.main()

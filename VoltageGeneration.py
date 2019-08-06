@@ -85,7 +85,8 @@ def import_unit_potentials(
     v_rf,
     mass,
     rf_omega,
-    scale
+    scale,
+    verbose=True,
 ):
     """
     Import speciified grid files and return interpolators for each
@@ -120,6 +121,8 @@ def import_unit_potentials(
         *angular* frequency of rf, in rad/s
     scale : number
         unit of length in grid files, in meters
+    verbose : boolean
+        whether to print progress of import
 
     Returns
     -------
@@ -146,7 +149,8 @@ def import_unit_potentials(
         spaces_known = False
 
         electrode_num = int(regex_match.group(1))
-        print('Importing electrode {}'.format(electrode_num))
+        if verbose:
+            print('Importing electrode {}'.format(electrode_num))
 
         full_path = os.path.join(path, fname)
         with open(full_path, 'r') as f:
@@ -175,7 +179,9 @@ def import_unit_potentials(
             interpolator = RegularGridInterpolator(spaces, interp_data)
             interpolators_dict[electrode_num] = interpolator
 
-    print('Potentials imported')
+    if verbose:
+        print('Potentials imported')
+
     return interpolators_dict, spaces
 
 
@@ -226,7 +232,7 @@ class VoltageGeneration(object):
             self, grid_path, grid_name, electrode_grouping, rf_electrodes,
             order=4, f_cons=default_constraints, custom_fit=None, m=40*amu,
             rf_omega=2.*np.pi*46.E6, v_rf=[56], scale=1E-6,
-            fit_ranges=[5e-6, 30e-6, 5e-6], rf_axis='y'):
+            fit_ranges=[5e-6, 30e-6, 5e-6], rf_axis='y', verbose=True):
         """
         Initialize a voltage generation object based on specified grid
         files, which must be named `<GRIDNAME>_<ELECTRODE_NUM>.txt`.
@@ -261,6 +267,8 @@ class VoltageGeneration(object):
             (half the) dimensions of region in which to do polynomial fits
         rf_axis : one of {'x', 'y', 'z'}
             trap axis (currently only supports 'y'), TODO
+        verbose : boolean
+            whether to print information during grid file loading
         """
 
         self.rf_electrodes = tuple(rf_electrodes)
@@ -272,7 +280,7 @@ class VoltageGeneration(object):
 
         self.unit_potentials, self.spaces = import_unit_potentials(
             grid_path, grid_name, self.rf_electrodes, self.v_rf, self.m,
-            self.rf_omega, self.scale)
+            self.rf_omega, self.scale, verbose=verbose)
         self.xs, self.ys, self.zs = self.spaces
 
         self.fit_ranges = np.array(fit_ranges) / self.scale
@@ -369,7 +377,7 @@ class VoltageGeneration(object):
 
         Parameters
         ----------
-        points : array_like
+        points : array_like, shape (3,) or (N, 3)
             The points at which to evaluate the potential function.
         electrode_voltages : iterable of pairs
             An iterable of pairs (electrode_num, voltage) specifying
@@ -382,6 +390,9 @@ class VoltageGeneration(object):
             1D array giving electric potential at the specified points.
         """
         points_arr = np.array(points)
+
+        if len(points_arr.shape) > 2:
+            raise ValueError("`points` not a shape ")
         potential = np.zeros((len(points_arr), ))
         for electrode_num, voltage in electrode_voltages:
             potential += voltage * self.unit_potentials[electrode_num](points_arr)
