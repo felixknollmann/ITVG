@@ -1,5 +1,0 @@
-To install VoltageGeneration, run the following code in an Anaconda terminal from the folder with setup.py and VoltageGeneration.py in it
-
-pip install -e .
-
-this will install the module from the local directory, so if you need to edit the source you just edit the local files
