@@ -222,10 +222,10 @@ def rotate_coeffs(theta, aa, ab, bb):
 
 # Used as a default value for default constraints when generating fits
 #   so that not all low-order coefficients must be specified every time
-default_constraints = [[
+default_constraints = [
     ('x', 0), ('y', 0), ('z', 0),
     ("xx", 0), ("xy", 0), ("xz", 0), ("yy", 0), ("yz", 0), ("zz", 0)
-]]
+]
 
 
 class VoltageGeneration(object):
@@ -235,7 +235,8 @@ class VoltageGeneration(object):
             self, grid_path, grid_name, electrode_grouping, rf_electrodes,
             order=4, f_cons=default_constraints, custom_fit=None, m=40*amu,
             rf_omega=2.*np.pi*46.E6, v_rf=[56], scale=1E-6,
-            fit_ranges=[5e-6, 30e-6, 5e-6], rf_axis='y', verbose=True):
+            fit_ranges=[5e-6, 30e-6, 5e-6], rf_axis='y', verbose=True
+    ):
         """
         Initialize a voltage generation object based on specified grid
         files, which must be named `<GRIDNAME>_<ELECTRODE_NUM>.txt`.
@@ -287,7 +288,7 @@ class VoltageGeneration(object):
         self.rf_omega = rf_omega
         self.v_rf = v_rf[0]
         self.scale = scale
-        self.trap_length_scale = 20e-6 / scale
+        self.trap_length_scale = 5e-6 / scale
 
         self.unit_potentials, self.spaces = import_unit_potentials(
             grid_path, grid_name, self.rf_electrodes, self.v_rf, self.m,
@@ -601,7 +602,7 @@ class VoltageGeneration(object):
         # This also sorts the coefficients so they're in the correct, ascending order
         tcons = []
         for conset in cons:
-            tcons += [sorted(dict(self.default_constraints[0] + conset).items(),
+            tcons += [sorted(dict(self.default_constraints + conset).items(),
                 key=lambda x: int(self.encode_string(x[0])))]
 
         C = self.generateCMatrix(R, cons=tcons)
@@ -692,6 +693,17 @@ class VoltageGeneration(object):
             coeffs += v*self.get_electrode_coefficients(c, R)
         return coeffs
 
+    def get_config_coefficients(self, config, R):
+        """
+        """
+        coefficients = 0
+        for electrode, voltage in config:
+            coefficients += voltage * self.get_electrode_coefficients(c, R)
+        return coefficients
+
+
+
+    # TODO clean up this function
     # Given a point R and a list of electrodes of interest, computes the
     #   coefficients specified in coeffs (in plain text e.g. 'xz') and prints
     #   them. Useful for debugging purposes.
@@ -938,7 +950,7 @@ class VoltageGeneration(object):
         fdict = {'x': x, 'y': y, 'z': z}
 
         dictout = collections.OrderedDict()
-        for ident, _ in default_constraints[0]:
+        for ident, _ in default_constraints:
             flist = []
             for c in ident:
                 flist += [fdict[c]]
