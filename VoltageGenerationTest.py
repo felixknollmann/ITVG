@@ -104,15 +104,18 @@ class ITVGHelpersTestCase(unittest.TestCase):
 
 class VoltageGenerationTestCase(unittest.TestCase):
     def testObjectInstantiation(self):
+        """Make sure we can instantiate the object."""
         vg = VoltageGeneration('testgridfiles', 'TestGridFiles', [[1]], [2], scale=1e-6, verbose=False)
 
     def testGetElectrodeCoefficients(self):
+        """Check we can fit Taylor coefficients for electrode potentials."""
         vg = VoltageGeneration('testgridfiles', 'TestGridFiles', [[1]], [2], order=2, scale=1e-6, verbose=False)
         yy_coeff_index = vg.function_map['yy']
         yy_coeff = vg.get_electrode_coefficients([1], [0,0,0])[yy_coeff_index]
         self.assertAlmostEqual(yy_coeff, 1)
 
     def testComputePotential(self):
+        """Check we can compute the correct potential at a point."""
         vg = VoltageGeneration('testgridfiles', 'TestGridFiles', [[1]], [2], verbose=False)
         potential = vg.compute_potential([1, 0, 0], [(1, 13)])
         self.assertEqual(potential, 13)

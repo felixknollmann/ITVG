@@ -12,7 +12,7 @@ import time
 
 import numpy as np
 import numpy.linalg as la
-import scipy as sp
+import scipy
 from scipy.interpolate import RegularGridInterpolator
 import scipy.optimize as sciopt
 
@@ -254,7 +254,7 @@ class VoltageGeneration(object):
         electrode_grouping : iterable<iterable<int>>
             list of lists giving electrodes tied together.
         rf_electrodes : iterable<int>
-            iterable of rf electrodes
+            iterable of rf electrodes (only one is supported at the moment)
         order : int
             maximum polynomial order to do fits with
         f_cons : ???
@@ -277,7 +277,12 @@ class VoltageGeneration(object):
             whether to print information during grid file loading
         """
 
+        if len(rf_electrodes) == 0:
+            raise ValueError("Need at least one rf electrode!")
+        elif len(rf_electrodes) > 1:
+            raise NotImplementedError("Only one rf electrode supported!")
         self.rf_electrodes = tuple(rf_electrodes)
+
         self.m = m
         self.rf_omega = rf_omega
         self.v_rf = v_rf[0]
@@ -305,6 +310,7 @@ class VoltageGeneration(object):
             self.fit_functions = self.createCustomFit(custom_fit, f_cons)
         self.fit_functions['const'] = lambda R: 1  # DC offset
 
+        # TODO: rename or otherwise make clearer
         self.function_map = {k: ind for (ind, k) in enumerate(self.fit_functions.keys())}
         self.Fvec = [self.fit_functions[k] for k in self.fit_functions.keys()]
         self.evalFvec = lambda Rin: [Fs(Rin)*np.ones(np.shape(Rin)[1]) for Fs in self.Fvec]
@@ -428,6 +434,7 @@ class VoltageGeneration(object):
         f_matrix = self.evaluate_f_vector(points - R)
         return electrode_f_matrix.dot(coeffs)
         
+    # TODO clean up this function
     # Given a point to perform the expansion around, compute the minimum
     #   of the pseudopotential
     def findPseudoMinima(self, R, tol=EPSILON):
@@ -440,6 +447,7 @@ class VoltageGeneration(object):
         result = sciopt.minimize(potential_function, R, tol=tol)
         return result.x
 
+    # TODO clean up this function
     def findPseudoMinimaRadial(self, R, tol=EPSILON):
         """
         Given point R, find the location of the minimum of the polynomial
@@ -460,6 +468,7 @@ class VoltageGeneration(object):
         result = sciopt.minimize(potential_function_radial, [r[0], r[2]], tol=tol).x
         return [result[0], r[1], result[1]]
 
+    # TODO clean up this function
     # Compute the pseudopotential minima sampled on a discrete grid of points
     def findPseudoMinimaDiscrete(self, R):
         xpts = self.xs - np.mean(self.xs)
@@ -474,6 +483,9 @@ class VoltageGeneration(object):
         minloc = np.argmin(pots)
         return allPts[minloc]
 
+    # TODO clean up this function more
+    # rename to `get_electrode_group_coefficients`?
+    # or make it return a matrix, shape (n_electrodes, len_fvec)
     def get_electrode_coefficients(self, electrodes, R):
         """
         Given a list of electrodes, find the Taylor coefficients of the
@@ -499,12 +511,6 @@ class VoltageGeneration(object):
         ------
         ValueError
             If the given coordinate is not in bounds.
-
-        Sam comments
-        ------------
-        Given a list of electrodes tied together, this function fits
-        the potentials in a small cube around point R.
-        Electrodes have unit voltage applied, returns a vector of coefficients.
         """
         r = np.array(R).reshape(-1, 3)
         assert r.shape == (1, 3)
@@ -552,6 +558,8 @@ class VoltageGeneration(object):
         self.coeff_cache[myKey] = coeff_fit
         return coeff_fit
 
+    # TODO clean up this function
+
     # Given a point R, generates a matrix C which maps voltages
     #   to observed coefficients at the point R, where the coefficients
     #   of interest are the ones in cons.
@@ -562,6 +570,9 @@ class VoltageGeneration(object):
             all_coeffs = self.get_electrode_coefficients(el, R)
             Cpt[i] = [all_coeffs[self.function_map[k]] for k, _ in cons]
         return Cpt.T
+
+
+    # TODO clean up this function
 
     # Given a vector of points R, and constraints at those points, returns a matrix
     #   C which maps voltages to observed coefficients at those points.
@@ -575,6 +586,7 @@ class VoltageGeneration(object):
 
         return C[1::]
 
+    # TODO clean up this function
     def findControlVoltages(
             self, R, cons=default_constraints, bnds=(-np.inf, np.inf),
             tol=1E-15, pseudoCorrection=False, dv_weight=0, max_dv=1E6):
@@ -594,6 +606,8 @@ class VoltageGeneration(object):
 
         C = self.generateCMatrix(R, cons=tcons)
 
+        # intended for doing fits including the pseudopotential
+        # not yet implemented
         pseudoFit = np.zeros(1)
 
         # Converts the target coefficient constraints in cons, which can include
@@ -661,9 +675,13 @@ class VoltageGeneration(object):
         ret_val = sciopt.minimize(cost, np.zeros((len(self.electrode_grouping))), tol=tol,
             constraints=cdict, bounds=np.repeat([bnds], len(self.electrode_grouping), axis=0))
 
+        # realized_coeffs = C.dot(ret_val.x)
+        # print(np.array([target_coeffs.flatten(), realized_coeffs]).T)
+
         self.prev_voltages = ret_val.x
         return ret_val.x
 
+    # TODO clean up this function
     # Given a list of electrodes tied together and voltages to apply,
     #   this function fits the potentials in a cube of side length given
     #   sampled over pts_side^3 points uniformly through the cube to fit functions.
@@ -685,7 +703,7 @@ class VoltageGeneration(object):
 
         Parameters
         ----------
-        R : array_like, length 3
+        R : array_like, shape (3,)
             point around which to do expansion
         electrodes : iterable
             electrodes for which to find expansion coefficients
@@ -699,12 +717,13 @@ class VoltageGeneration(object):
         ?????
         """
         R = np.array(R)
+
         retlist = []
         for electrode in electrodes:
             coe = np.zeros((0, 1))
             if printing:
                 print("Electrode", electrode)
-            C = self.get_electrode_coefficients([electrode], R.reshape(-1, 3))
+            C = self.get_electrode_coefficients([electrode], R)
             for co in coeffs:
                 if printing:
                     print(co, C[self.function_map[co]])
@@ -712,6 +731,7 @@ class VoltageGeneration(object):
             retlist.append(coe)
         return retlist
 
+    # TODO clean up this function
     # Given a point R and voltages to apply, computes the observed coefficients
     #   specified in coeffs and returns them. Useful for simulations.
     def voltageToCoefficients(self, R, voltages, coeffs):
@@ -720,6 +740,8 @@ class VoltageGeneration(object):
         retcoeffs = np.zeros((len(coeffs), ))
         for el, v in config:
             coe = np.zeros((0, ))
+
+            # TODO terrible name, fix
             C = self.get_electrode_coefficients([el], R.reshape(3, -1).T)*v
             for co in coeffs:
                 coe = np.append(coe, C[self.function_map[co]])
@@ -779,7 +801,7 @@ class VoltageGeneration(object):
 
         return pot_out
 
-    def computeTotalPotentialAxes(self, R, config):
+    def compute_total_potential_axes(self, R, config, printing=True):
         """
         Given point R and a DC electrode configuration, compute the
         total potential (i.e. DC and pseudopotential) and use this to
@@ -791,15 +813,17 @@ class VoltageGeneration(object):
         R : ?
             Point around which to perform polynomial expansion.
         config : ?
-            Electrode configuration
+            Grouped electrode configuration
         """
         config = np.array([list(self.electrode_grouping), config]).T
         coeffs = self.getCoefficientsForElVoltage(config, R)
-        print("coeffs without the RF:", coeffs)
+        # if printing:
+            # print("coeffs without the RF:", coeffs)
 
         config = np.vstack((config, [self.rf_electrodes, 1]))
         coeffs = self.getCoefficientsForElVoltage(config, R)
-        print("coeffs with the RF:", coeffs)
+        # if printing:
+            # print("coeffs with the RF:", coeffs)
 
         xx = coeffs[self.function_map['xx']]
         xy = coeffs[self.function_map['xy']]
@@ -807,59 +831,86 @@ class VoltageGeneration(object):
         yy = coeffs[self.function_map['yy']]
         yz = coeffs[self.function_map['yz']]
         zz = coeffs[self.function_map['zz']]
-        # either .5 on the cross terms, or 2 on the diag
-        # hessian = np.array([[2*xx, xy, xz], [xy, 2*yy, yz], [xz, yz, 2*zz]])
+
         hessian = np.array([
             [xx, .5*xy, .5*xz],
             [.5*xy, yy, .5*yz],
             [.5*xz, .5*yz, zz]
         ])
-        print("Hessian:")
-        print(hessian)
 
-        w, v = sp.linalg.eigh(hessian)
-        v = v.T
-        sec_freqs = np.sqrt(2*w*elem_charge/(self.m*self.scale**2))/(2*np.pi)
-        print("Frequencies in Hz:", sec_freqs)
-        print("Corresponding axes (as row vectors):\n", v)
-        # print "Tilt of each eigenvector relative to +x in x-z plane:\n", \
-        #   (np.arctan(v[:, 2]/v[:, 0])*180/np.pi).reshape(3, -1)
+        eigvals, v = scipy.linalg.eigh(hessian)
+        eigvecs = v.T
+        sec_freqs = np.sqrt(2*eigvals*ELEM_CHARGE/(self.m*self.scale**2))/(2*np.pi)
 
-        return w, v
+        if printing:
+            print("Hessian:")
+            print(hessian)
 
-    def tiltWithPseudo(self, R, theta_targ, ww, rf_electrodes, delta=3):
-        if self.rf_axis == 'x':
-            aast = 'yy'
-            bbst = 'zz'
-            abst = 'yz'
-        elif self.rf_axis == 'y':
-            aast = 'xx'
-            bbst = 'zz'
-            abst = 'xz'
+            print("Frequencies in Hz:", sec_freqs)
+            print("Corresponding axes (as row vectors):\n", eigvecs)
+            # print "Tilt of each eigenvector relative to +x in x-z plane:\n", \
+            #   (np.arctan(v[:, 2]/v[:, 0])*180/np.pi).reshape(3, -1)
+
+        return hessian, sec_freqs, eigvecs
+
+    def tilt_with_pseudo(self, R, theta_target, uu, delta=3):
+        """
+        Find dc potential constraints that produce a combined dc+rf
+        pseudopotential with desired radial tilt angle and axial frequency.
+        
+        In particular, if we label our axes u, b, a (with u the trap axis)
+        such that 'uba' is either has the same parity as 'xyz',
+        we will tilt the the b principal axis toward a.
+
+        Parameters
+        ----------
+        R : array_like, shape (3,)
+            expansion point of interest
+        theta_target : number
+            desired tilt angle, of b axis toward a, in radians
+        uu : number
+            axial quadratic constraint
+        delta : number
+            used to satisfy Laplace's equation; untilted constraint bb
+            will be set to delta * uu and constraint aa to -(1+delta)*uu
+
+        Returns
+        -------
+        (aa, ab, bb): numbers
+            constraints for the tilted potential
+        """
+
+        # names of the radial coefficients
+        # these correspond to 'aa', 'ab', 'bb' later in this function
+        if self.rf_axis == 'y':
+            coeff_name_strings = 'xx', 'xz', 'zz'
+        elif self.rf_axis == 'z':
+            coeff_name_strings = 'yy', 'xy', 'xx'
         else:
-            aast = 'xx'
-            bbst = 'yy'
-            abst = 'xy'
+            coeff_name_strings = 'zz', 'yz', 'yy'
 
-        def tiltError(theta_tilt):
-            retval = self.printCoefficients(R, rf_electrodes, (aast, bbst, abst), printing=False)[0]
-            [rfaa, rfbb, rfab] = retval[:, 0]
-
-            # delta ensures Laplace is satisfied,
-            # but adjusts the principal axes of the xz ellipse
-            aa = delta*ww
-            bb = -(1+delta)*ww
-            ab = 0
-
-            [aanew, abnew, bbnew] = rotate_coeffs(theta_tilt, aa, ab, bb)
-            return (np.tan(2*theta_targ)-(abnew+ab)/(rfaa+aanew-(rfbb+bbnew)))**2
-
-        th = sciopt.minimize_scalar(tiltError).x
-        bb = delta*ww
-        aa = -(1+delta)*ww
+        # coefficients for untilted potential
+        # delta ensures we satisfy Laplace's equation
+        bb = delta * uu
+        aa = - (1 + delta) * uu
         ab = 0
 
-        return rotate_coeffs(th, aa, ab, bb)
+        rf_radial_coefficients = self.printCoefficients(
+            R, self.rf_electrodes, coeff_name_strings, printing=False)[0]
+        rfaa, rfab, rfbb = rf_radial_coefficients[:, 0]
+
+        def tilt_error(theta_tilt):
+            # coefficients for tilted potential; think 'aa-tilted', etc.
+            aat, abt, bbt = rotate_coeffs(theta_tilt, aa, ab, bb)
+
+            # find tan(2theta), where theta is the actual tilt angle
+            # produced by [aat, abt, bbt]
+            tan2theta = (abt + rfab)/((rfbb + bbt) - (rfaa + aat))
+            err = (np.tan(2 * theta_target) - tan2theta)**2
+            return err
+
+        theta_opt = sciopt.minimize_scalar(tilt_error).x
+        return rotate_coeffs(theta_opt, aa, ab, bb)
 
     def ungroup_configuration(self, voltages_grouped):
         """
@@ -871,11 +922,6 @@ class VoltageGeneration(object):
             for el in self.electrode_grouping[i]:
                 ungrouped.append([el, v])
         return ungrouped
-
-    def ungroupConfiguration(self, voltages_grouped):
-        # for backwards compatibility only
-        raise DeprecationWarning("use ungroup_configuration instead!")
-        return self.ungroup_configuration(voltages_grouped)
 
     def createCustomFit(self, terms, default_constraints):
         """
