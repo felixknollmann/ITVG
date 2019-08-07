@@ -112,5 +112,10 @@ class VoltageGenerationTestCase(unittest.TestCase):
         yy_coeff = vg.get_electrode_coefficients([1], [0,0,0])[yy_coeff_index]
         self.assertAlmostEqual(yy_coeff, 1)
 
+    def testComputePotential(self):
+        vg = VoltageGeneration('testgridfiles', 'TestGridFiles', [[1]], [2], verbose=False)
+        potential = vg.compute_potential([1, 0, 0], [(1, 13)])
+        self.assertEqual(potential, 13)
+
 if __name__ == '__main__':
     unittest.main()

@@ -105,6 +105,9 @@ def import_unit_potentials(
     V is the voltage (in volts), and E_{x,y,z} gives electric fields
     in volts / (meters * scale).
 
+    Rows must be sorted first by z, then y, then finally x
+    (all in ascending order).
+
     Parameters
     ----------
     path : string
@@ -132,7 +135,7 @@ def import_unit_potentials(
 
     cwd = os.getcwd()
     os.chdir(path)
-    files = [f for f in os.listdir(path) if os.path.isfile(f)]
+    files = [f for f in os.listdir('.') if os.path.isfile(f)]
     os.chdir(cwd)
 
     interpolators_dict = {}
@@ -238,6 +241,9 @@ class VoltageGeneration(object):
         files, which must be named `<GRIDNAME>_<ELECTRODE_NUM>.txt`.
 
         All electrodes are specified by their grid file numbers.
+
+        The grid files must follow the schema described in
+        VoltageGeneration.import_unit_potentials (see above).
 
         Parameters
         ----------
@@ -389,7 +395,7 @@ class VoltageGeneration(object):
         potential : ndarray
             1D array giving electric potential at the specified points.
         """
-        points_arr = np.array(points)
+        points_arr = np.array(points).reshape(-1, 3)
 
         if len(points_arr.shape) > 2:
             raise ValueError("`points` not a shape ")
