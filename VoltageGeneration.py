@@ -235,7 +235,7 @@ class VoltageGeneration(object):
             self, grid_path, grid_name, electrode_grouping, rf_electrodes,
             order=4, f_cons=default_constraints, custom_fit=None, m=40*amu,
             rf_omega=2.*np.pi*46.E6, v_rf=[56], scale=1E-6,
-            fit_ranges=[5e-6, 30e-6, 5e-6], rf_axis='y', verbose=True
+            fit_ranges=[5e-6, 10e-6, 5e-6], rf_axis='y', verbose=True
     ):
         """
         Initialize a voltage generation object based on specified grid
@@ -590,7 +590,8 @@ class VoltageGeneration(object):
     # TODO clean up this function
     def findControlVoltages(
             self, R, cons=default_constraints, bnds=(-np.inf, np.inf),
-            tol=1E-15, pseudoCorrection=False, dv_weight=0, max_dv=1E6):
+            tol=1E-15, pseudoCorrection=False, dv_weight=0, max_dv=1E6
+    ):
         """
         Given a list of points and coefficient unique constraints at those points,
           solves the least-squares problem Cv=y for v, the voltages applied to
@@ -617,7 +618,7 @@ class VoltageGeneration(object):
         pseudo_coeffs = np.zeros(1)
         order_coeffs = np.zeros(1)
 
-        for i in range(0, np.shape(R)[0]):
+        for i in range(np.shape(R)[0]):
             target_cons = {}
             # Populate the vector with the constraints
             for (k, v) in tcons[i]:
