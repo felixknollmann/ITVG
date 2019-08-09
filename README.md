@@ -15,16 +15,17 @@ so if you need to edit the source you just edit the local files.
 
 ## Development
 
-To develop ITVG, it's most ideal to work in a separate environment,
-which can be set up by running
+To develop ITVG, it's most ideal to work in a separate environment.
+The following command, run from the top level of this repository,
+will create an environment `itvg-dev` with all necessary dependencies:
 
 ```bash
 conda env create -f environment.yml
 ```
 
-Of course, one should still run `pip install -e .` in this environment.
+One should still run `pip install -e .` in this environment.
 
-There is a file for tests, written in Python's unittest framework.
+There is a small test suite, written in Python's unittest framework.
 To execute, just run it with Python:
 
 ```bash
