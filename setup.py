@@ -5,7 +5,8 @@ setup(
     version='1.0',
     scripts=['VoltageGeneration.py'],
     install_requires=[
-    	'numpy>=1.14',
-    	'scipy>=1.0.0',
+        'numpy>=1.14',
+        'scipy>=1.0.0',
     ],
 )
+
