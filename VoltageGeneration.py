@@ -344,7 +344,7 @@ class VoltageGeneration(object):
     def evaluate_f_vector(self, positions):
         """
         Evaluate the basis functions in self.Fvec (typically trivariate
-        monomials) on some set of 3D coordinates. 
+        monomials) on some set of 3D coordinates.
 
         Parameters
         ----------
@@ -434,7 +434,7 @@ class VoltageGeneration(object):
         """
         f_matrix = self.evaluate_f_vector(points - R)
         return electrode_f_matrix.dot(coeffs)
-        
+
     # TODO clean up this function
     # Given a point to perform the expansion around, compute the minimum
     #   of the pseudopotential
@@ -541,7 +541,7 @@ class VoltageGeneration(object):
         # To get coefficients a[i] for basis functions f[i] : R3 => R
         # producing a fit to a function phi : R3 => R, as
         #
-        # phi ~ sum_i a[i] * f[i](r)  
+        # phi ~ sum_i a[i] * f[i](r)
         #
         # given values on some set of points r[j],
         # define matrix F[i, j] = f[i](r[j])
@@ -701,8 +701,6 @@ class VoltageGeneration(object):
             coefficients += voltage * self.get_electrode_coefficients(c, R)
         return coefficients
 
-
-
     # TODO clean up this function
     # Given a point R and a list of electrodes of interest, computes the
     #   coefficients specified in coeffs (in plain text e.g. 'xz') and prints
@@ -791,7 +789,7 @@ class VoltageGeneration(object):
             # values of the basis functions
             electrode_f_matrix = self.evaluate_f_vector(points - R)
             potentials += voltage * electrode_f_matrix.dot(electrode_coeffs)
-        
+
         return potentials
 
     # Given a point R to expand around and an electrode configuration
@@ -799,7 +797,7 @@ class VoltageGeneration(object):
     #   fit to the potential data
     def computePotentialFit(self, R, points, el_pots):
         raise DeprecationWarning('Use reimplementation `compute_potential_fit`'
-            'instead')
+                                 'instead')
 
         R = np.array(R)
         pot_out = np.zeros((len(points), ))
@@ -830,12 +828,12 @@ class VoltageGeneration(object):
         config = np.array([list(self.electrode_grouping), config]).T
         coeffs = self.getCoefficientsForElVoltage(config, R)
         # if printing:
-            # print("coeffs without the RF:", coeffs)
+        #     print("coeffs without the RF:", coeffs)
 
         config = np.vstack((config, [self.rf_electrodes, 1]))
         coeffs = self.getCoefficientsForElVoltage(config, R)
         # if printing:
-            # print("coeffs with the RF:", coeffs)
+        #     print("coeffs with the RF:", coeffs)
 
         xx = coeffs[self.function_map['xx']]
         xy = coeffs[self.function_map['xy']]
@@ -869,7 +867,7 @@ class VoltageGeneration(object):
         """
         Find dc potential constraints that produce a combined dc+rf
         pseudopotential with desired radial tilt angle and axial frequency.
-        
+
         In particular, if we label our axes u, b, a (with u the trap axis)
         such that 'uba' is either has the same parity as 'xyz',
         we will tilt the the b principal axis toward a.
