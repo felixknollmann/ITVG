@@ -603,7 +603,8 @@ class VoltageGeneration(object):
         # This also sorts the coefficients so they're in the correct, ascending order
         tcons = []
         for conset in cons:
-            tcons += [sorted(dict(self.default_constraints + conset).items(),
+            #JCHANGE: Had to change from self.default_constraints to self.default_constraints[0]
+            tcons += [sorted(dict(self.default_constraints[0] + conset).items(),
                 key=lambda x: int(self.encode_string(x[0])))]
 
         C = self.generateCMatrix(R, cons=tcons)
