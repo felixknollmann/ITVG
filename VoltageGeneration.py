@@ -317,7 +317,7 @@ class VoltageGeneration(object):
         self.evalFvec = lambda Rin: [Fs(Rin)*np.ones(np.shape(Rin)[1]) for Fs in self.Fvec]
 
         self.coeff_cache = {}
-        self.prev_voltages = np.zeros((len(self.electrode_grouping, )))
+        self.prev_voltages = None
 
     def is_coord_in_bounds(self, position):
         """
@@ -381,7 +381,7 @@ class VoltageGeneration(object):
         if we want to change electrode grouping.
         """
         self.electrode_grouping = electrode_grouping
-        self.prev_voltages = np.zeros((len(self.electrode_grouping, )))
+        self.prev_voltages = None
 
     def compute_potential(self, points, electrode_voltages):
         """
@@ -433,7 +433,7 @@ class VoltageGeneration(object):
             Value of the fitted potential function at the N points.
         """
         f_matrix = self.evaluate_f_vector(points - R)
-        return electrode_f_matrix.dot(coeffs)
+        return f_matrix.dot(coeffs)
 
     # TODO clean up this function
     # Given a point to perform the expansion around, compute the minimum
@@ -483,6 +483,33 @@ class VoltageGeneration(object):
         pots = self.compute_potential(allPts, elconfig)
         minloc = np.argmin(pots)
         return allPts[minloc]
+
+
+    # TODO find a way to make this function faster
+    # TODO allow for restricting the search grid to more reasonable extents
+    def find_total_minimum_discrete(self, voltages):
+        xpts = self.xs - np.mean(self.xs)
+        ypts = self.ys - np.mean(self.ys)
+        zpts = self.zs - np.mean(self.zs)
+
+        trap_center = [0., 0., 50.]
+
+        allPts = cartesian_product_ysort(xpts, ypts, zpts) + trap_center
+        elconfig = []
+        for el in self.rf_electrodes:
+            elconfig.append([el, 1]) #For the RF, the real pseudopotential amplitude is already taken into account
+
+        for electrode_num, voltage in enumerate(voltages):
+            elconfig.append([electrode_num+1, voltage])
+
+        pots = self.compute_potential(allPts, elconfig)
+        print(pots)
+
+
+        minloc = np.argmin(pots)
+
+        return allPts[minloc]
+
 
     # TODO clean up this function more
     # rename to `get_electrode_group_coefficients`?
@@ -588,19 +615,65 @@ class VoltageGeneration(object):
         return C[1::]
 
     # TODO clean up this function
+    # Change dV constraint to be an absolute voltage rather than a distance
+    # Add/refine a constraint which mimizes the total size of the voltage vector
+    # Better documentation/reasoning for the weighting of higher-order coefficients
     def findControlVoltages(
             self, R, cons=default_constraints, bnds=(-np.inf, np.inf),
-            tol=1E-15, pseudoCorrection=False, dv_weight=0, max_dv=1E6
+            tol=1E-15, pseudoCorrection=False, dv_weight=0, max_dv=1E6,
+            independent=True, fixed_voltages = [], 
     ):
         """
-        Given a list of points and coefficient unique constraints at those points,
-          solves the least-squares problem Cv=y for v, the voltages applied to
-          each set of electrodes.
-        Returns a list of the voltages to apply to each electrode set.
+        Given an expansion points and a set of target coefficients, solves the least-
+          squares problem for Cv=y for v, subject to additional constraints to keep
+          voltages within acceptable ranges and keep waveforms smooth during transport.
+
+        Parameters
+        ----------
+        R : array_like, reshapable to (3,)
+            expansion point
+        cons : ???
+            set of constraints on the coefficients of the Taylor series
+        bnds : tuple
+            maximum range of voltages
+        tol : ???
+            ???
+        pseudoCorrection : boolean
+            not implemented; would be a flag to include the pseudopotential in the fit
+        dv_weight : float
+            weighting factor applied to the Euclidian distance between voltage sets
+        max_dv : float
+            ???
+        independent : boolean
+            when true, do not use the previous voltage solution in the constraints
+        independent : list of tuples
+            each tuple contains the (index, voltage) for a constrained electrode
+
+        Returns
+        -------
+        ret_val.x : ndarray
+            Voltage arrray found using least squares optimization.
         """
+
+        # Prepare the specified fixed voltaes for insertion into the voltage array
+        #  during optimization
+        fixed_voltages.sort(key=lambda cond: cond[0])
+
+        fixed_voltage_indices = [cond[0] for cond in fixed_voltages]
+        fixed_voltage_values = [cond[1] for cond in fixed_voltages]
+
+        for i in range(len(fixed_voltage_indices)):
+            fixed_voltage_indices[i] -= i
+
+        # JUPDATE: Is there a safer way to handle cases like when you switch which electrodes are constrained between fits?
+        if (independent
+                or self.prev_voltages is None
+                or len(self.prev_voltages) != len(self.electrode_grouping, ) - len(fixed_voltages)):
+            self.prev_voltages = np.zeros((len(self.electrode_grouping, ) - len(fixed_voltages)))
+
         # Ensures that BOTH the default coefficients and the supplied coefficients
-        #   are used in the generating of the C matrix
-        # This also sorts the coefficients so they're in the correct, ascending order
+        #   are used in the generating of the C matrix; also sorts the coefficients
+        #   so they're in the correct, ascending order
         tcons = []
         for conset in cons:
             #JCHANGE: Had to change from self.default_constraints to self.default_constraints[0]
@@ -609,9 +682,8 @@ class VoltageGeneration(object):
 
         C = self.generateCMatrix(R, cons=tcons)
 
-        # intended for doing fits including the pseudopotential
-        # not yet implemented
-        pseudoFit = np.zeros(1)
+        # not implemented; intended for doing fits including the pseudopotential
+        # pseudoFit = np.zeros(1)
 
         # Converts the target coefficient constraints in cons, which can include
         #   multiple points, into the vector y
@@ -656,33 +728,49 @@ class VoltageGeneration(object):
         normalization_vec = np.power(self.trap_length_scale, order_coeffs[1::])
 
         def cost(voltages):
+            voltages = np.insert(voltages, fixed_voltage_indices, fixed_voltage_values)
             voltages = voltages.reshape(len(voltages), -1)
             realized = C.dot(voltages)
             sq_diff = la.norm(
                 (realized.reshape(-1)-target_coeffs.reshape(-1)) \
                     * normalization_vec.reshape(-1)
             )
+            total_cost = sq_diff
+
             dv = la.norm(self.prev_voltages-voltages)
-            total_cost = sq_diff + dv*dv_weight
+            total_cost += dv*dv_weight
+            
+            voltage_norm = la.norm(voltages)
+            total_cost += voltage_norm*1e-8
+
             return total_cost
 
-        # This can be used to make solving for the first step of generating voltages
-        #   different in that it generates the minimal sum-of-squares voltages, rather than
-        #   the minimal sum-of-squares of change in voltages
-        # if np.all(np.array([self.prev_voltages]) == 0):
-        #   ret_val = sciopt.minimize(cost, np.zeros((len(self.electrode_grouping))), tol = tol,
-        #       bounds = np.repeat([bnds], len(self.electrode_grouping), axis=0))
-        # else:
-        delta_v = lambda x: max_dv - np.abs(x-self.prev_voltages)
+        # JUPDATE: Is this maximum delta voltage even relevant any more?
+        delta_v = lambda x: max_dv - np.max(np.abs(x-self.prev_voltages))
         cdict = ({'type': 'ineq', 'fun': delta_v})
-        ret_val = sciopt.minimize(cost, np.zeros((len(self.electrode_grouping))), tol=tol,
-            constraints=cdict, bounds=np.repeat([bnds], len(self.electrode_grouping), axis=0))
+        
+        ret_val = sciopt.minimize(
+            cost,
+            method='SLSQP',
+            x0=self.prev_voltages,
+            #x0=np.zeros((len(self.electrode_grouping, ))),
+            tol=tol,
+            constraints=cdict,
+            options={'maxiter':2000},
+            #bounds=np.repeat([bnds], len(self.electrode_grouping), axis=0),
+        )
 
         # realized_coeffs = C.dot(ret_val.x)
         # print(np.array([target_coeffs.flatten(), realized_coeffs]).T)
 
+        if not ret_val.success:
+            print("Optimization failed after %i iterations."%(ret_val.nit))
+
         self.prev_voltages = ret_val.x
-        return ret_val.x
+
+        # Insert fixed voltages into array just before returning
+        output_voltages = np.insert(ret_val.x, fixed_voltage_indices, fixed_voltage_values)
+        return output_voltages
 
     # TODO clean up this function
     # Given a list of electrodes tied together and voltages to apply,
@@ -827,15 +915,15 @@ class VoltageGeneration(object):
         config : ?
             Grouped electrode configuration
         """
-        config = np.array([list(self.electrode_grouping), config]).T
+        #config = np.array([list(self.electrode_grouping), config]).T
         coeffs = self.getCoefficientsForElVoltage(config, R)
-        # if printing:
-        #     print("coeffs without the RF:", coeffs)
+        if printing:
+            print("coeffs without the RF:", coeffs)
 
         config = np.vstack((config, [self.rf_electrodes, 1]))
         coeffs = self.getCoefficientsForElVoltage(config, R)
-        # if printing:
-        #     print("coeffs with the RF:", coeffs)
+        if printing:
+            print("coeffs with the RF:", coeffs)
 
         xx = coeffs[self.function_map['xx']]
         xy = coeffs[self.function_map['xy']]
