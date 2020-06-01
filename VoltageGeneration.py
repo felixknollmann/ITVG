@@ -460,7 +460,7 @@ class VoltageGeneration(object):
         coeffs = self.get_electrode_coefficients(self.rf_electrodes, R)
 
         def potential_function(point):
-            return self.compute_fitted_potential(pt, R, coeffs)
+            return self.compute_fitted_potential(point, R, coeffs)
             # return np.dot(np.array(self.evalFvec((point - R).T)).T, coeffs)
 
         def potential_function_radial(point):
@@ -676,8 +676,9 @@ class VoltageGeneration(object):
         #   so they're in the correct, ascending order
         tcons = []
         for conset in cons:
-            #JCHANGE: Had to change from self.default_constraints to self.default_constraints[0]
-            tcons += [sorted(dict(self.default_constraints[0] + conset).items(),
+            # NOTE: Some older notebooks could throw an error here; make sure that
+            #  self.default_constraints is a list of tuples and not a list of lists
+            tcons += [sorted(dict(self.default_constraints + conset).items(),
                 key=lambda x: int(self.encode_string(x[0])))]
 
         C = self.generateCMatrix(R, cons=tcons)
@@ -727,6 +728,12 @@ class VoltageGeneration(object):
         # dimensionally correct.
         normalization_vec = np.power(self.trap_length_scale, order_coeffs[1::])
 
+        #print(order_coeffs[1::])
+        #print(normalization_vec[-1]*10)
+
+        normalization_vec[-1] = normalization_vec[-1]*5
+        print("Modified normalization")
+
         def cost(voltages):
             voltages = np.insert(voltages, fixed_voltage_indices, fixed_voltage_values)
             voltages = voltages.reshape(len(voltages), -1)
@@ -741,7 +748,8 @@ class VoltageGeneration(object):
             total_cost += dv*dv_weight
             
             voltage_norm = la.norm(voltages)
-            total_cost += voltage_norm*1e-8
+            #total_cost += voltage_norm*1e-8 #"Default" value
+            total_cost += voltage_norm*1e-6
 
             return total_cost
 
@@ -757,7 +765,7 @@ class VoltageGeneration(object):
             tol=tol,
             constraints=cdict,
             options={'maxiter':2000},
-            #bounds=np.repeat([bnds], len(self.electrode_grouping), axis=0),
+            bounds=np.repeat([bnds], len(self.electrode_grouping)-len(fixed_voltages), axis=0),
         )
 
         # realized_coeffs = C.dot(ret_val.x)
@@ -917,8 +925,8 @@ class VoltageGeneration(object):
         """
         #config = np.array([list(self.electrode_grouping), config]).T
         coeffs = self.getCoefficientsForElVoltage(config, R)
-        if printing:
-            print("coeffs without the RF:", coeffs)
+        # if printing:
+        #     print("coeffs without the RF:", coeffs)
 
         config = np.vstack((config, [self.rf_electrodes, 1]))
         coeffs = self.getCoefficientsForElVoltage(config, R)
@@ -943,13 +951,13 @@ class VoltageGeneration(object):
         sec_freqs = np.sqrt(2*eigvals*ELEM_CHARGE/(self.m*self.scale**2))/(2*np.pi)
 
         if printing:
-            print("Hessian:")
-            print(hessian)
+            # print("Hessian:")
+            # print(hessian)
 
             print("Frequencies in Hz:", sec_freqs)
-            print("Corresponding axes (as row vectors):\n", eigvecs)
-            # print "Tilt of each eigenvector relative to +x in x-z plane:\n", \
-            #   (np.arctan(v[:, 2]/v[:, 0])*180/np.pi).reshape(3, -1)
+            # print("Corresponding axes (as row vectors):\n", eigvecs)
+            print("Tilt of each eigenvector relative to +x in x-z plane:\n", \
+              (np.arctan(eigvecs[:, 2]/eigvecs[:, 0])*180/np.pi))
 
         return hessian, sec_freqs, eigvecs
 
