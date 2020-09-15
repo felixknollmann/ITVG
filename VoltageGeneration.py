@@ -374,7 +374,7 @@ class VoltageGeneration(object):
 
         return f_tensor
 
-    def set_electrode_grouping(electrode_grouping):
+    def set_electrode_grouping(self, electrode_grouping):
         """
         Allows the electrode grouping to be changed,
         so that we don't need to reload grid files
@@ -621,7 +621,7 @@ class VoltageGeneration(object):
     def findControlVoltages(
             self, R, cons=default_constraints, bnds=(-np.inf, np.inf),
             tol=1E-15, pseudoCorrection=False, dv_weight=0, max_dv=1E6,
-            independent=True, fixed_voltages = [], 
+            independent=True, fixed_voltages = [], normvec=None
     ):
         """
         Given an expansion points and a set of target coefficients, solves the least-
@@ -682,6 +682,7 @@ class VoltageGeneration(object):
                 key=lambda x: int(self.encode_string(x[0])))]
 
         C = self.generateCMatrix(R, cons=tcons)
+        print('C matrix: ', C, '\n')
 
         # not implemented; intended for doing fits including the pseudopotential
         # pseudoFit = np.zeros(1)
@@ -718,6 +719,7 @@ class VoltageGeneration(object):
             order_coeffs = np.vstack((order_coeffs, order_vec))
 
         target_coeffs = target_coeffs[1::]
+        print('target coeffs vec: ', target_coeffs, '\n')
 
         # we normalize coefficients based on the order of their monomial
         # quadratic gets multiplied by d^2, quartic by d^4, etc.
@@ -731,16 +733,15 @@ class VoltageGeneration(object):
         #print(order_coeffs[1::])
         #print(normalization_vec[-1]*10)
 
-        normalization_vec[-1] = normalization_vec[-1]*5
-        print("Modified normalization")
-
+        if normvec is not None:
+            normalization_vec *= normvec
+            
         def cost(voltages):
             voltages = np.insert(voltages, fixed_voltage_indices, fixed_voltage_values)
             voltages = voltages.reshape(len(voltages), -1)
             realized = C.dot(voltages)
             sq_diff = la.norm(
-                (realized.reshape(-1)-target_coeffs.reshape(-1)) \
-                    * normalization_vec.reshape(-1)
+                (realized.reshape(-1)-target_coeffs.reshape(-1))*normalization_vec.reshape(-1)
             )
             total_cost = sq_diff
 
@@ -748,8 +749,13 @@ class VoltageGeneration(object):
             total_cost += dv*dv_weight
             
             voltage_norm = la.norm(voltages)
-            #total_cost += voltage_norm*1e-8 #"Default" value
-            total_cost += voltage_norm*1e-6
+            
+            ## LUpdate
+#             print(voltage_norm)
+#             if voltage_norm < 1 and not independent:
+#                 total_cost += min(1e-3, 1/(voltage_norm+1e-9))
+#             total_cost += voltage_norm*1e-8 #"Default" value
+#             total_cost += voltage_norm*1e-6
 
             return total_cost
 
@@ -764,7 +770,7 @@ class VoltageGeneration(object):
             #x0=np.zeros((len(self.electrode_grouping, ))),
             tol=tol,
             constraints=cdict,
-            options={'maxiter':2000},
+            options={'maxiter':10000, 'eps':1e-5},
             bounds=np.repeat([bnds], len(self.electrode_grouping)-len(fixed_voltages), axis=0),
         )
 
@@ -923,8 +929,8 @@ class VoltageGeneration(object):
         config : ?
             Grouped electrode configuration
         """
-        #config = np.array([list(self.electrode_grouping), config]).T
-        coeffs = self.getCoefficientsForElVoltage(config, R)
+        # config = np.array([list(self.electrode_grouping), config]).T
+        # coeffs = self.getCoefficientsForElVoltage(config, R)
         # if printing:
         #     print("coeffs without the RF:", coeffs)
 
@@ -933,33 +939,34 @@ class VoltageGeneration(object):
         if printing:
             print("coeffs with the RF:", coeffs)
 
-        xx = coeffs[self.function_map['xx']]
-        xy = coeffs[self.function_map['xy']]
-        xz = coeffs[self.function_map['xz']]
-        yy = coeffs[self.function_map['yy']]
-        yz = coeffs[self.function_map['yz']]
-        zz = coeffs[self.function_map['zz']]
+#         xx = coeffs[self.function_map['xx']]
+#         xy = coeffs[self.function_map['xy']]
+#         xz = coeffs[self.function_map['xz']]
+#         yy = coeffs[self.function_map['yy']]
+#         yz = coeffs[self.function_map['yz']]
+#         zz = coeffs[self.function_map['zz']]
 
-        hessian = np.array([
-            [xx, .5*xy, .5*xz],
-            [.5*xy, yy, .5*yz],
-            [.5*xz, .5*yz, zz]
-        ])
+#         hessian = np.array([
+#             [xx, .5*xy, .5*xz],
+#             [.5*xy, yy, .5*yz],
+#             [.5*xz, .5*yz, zz]
+#         ])
 
-        eigvals, v = scipy.linalg.eigh(hessian)
-        eigvecs = v.T
-        sec_freqs = np.sqrt(2*eigvals*ELEM_CHARGE/(self.m*self.scale**2))/(2*np.pi)
+#         eigvals, v = scipy.linalg.eigh(hessian)
+#         eigvecs = v.T
+#         sec_freqs = np.sqrt(2*eigvals*ELEM_CHARGE/(self.m*self.scale**2))/(2*np.pi)
 
-        if printing:
-            # print("Hessian:")
-            # print(hessian)
+#         if printing:
+#             # print("Hessian:")
+#             # print(hessian)
 
-            print("Frequencies in Hz:", sec_freqs)
-            # print("Corresponding axes (as row vectors):\n", eigvecs)
-            print("Tilt of each eigenvector relative to +x in x-z plane:\n", \
-              (np.arctan(eigvecs[:, 2]/eigvecs[:, 0])*180/np.pi))
+#             print("Frequencies in Hz:", sec_freqs)
+#             # print("Corresponding axes (as row vectors):\n", eigvecs)
+#             print("Tilt of each eigenvector relative to +x in x-z plane:\n", \
+#               (np.arctan(eigvecs[:, 2]/eigvecs[:, 0])*180/np.pi))
 
-        return hessian, sec_freqs, eigvecs
+#         return hessian, sec_freqs, eigvecs
+        return coeffs
 
     def tilt_with_pseudo(self, R, theta_target, uu, delta=3):
         """
@@ -1093,4 +1100,4 @@ class VoltageGeneration(object):
 
     # Used to sort fitting functions
     def encode_string(self, s):
-        return s.replace('x', '1').replace('y', '2').replace('z', '3')
+        return s.replace('x', '1').replace('y', '2').replace('z', '3').replace('const', '0')
