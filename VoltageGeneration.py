@@ -621,7 +621,7 @@ class VoltageGeneration(object):
     def findControlVoltages(
             self, R, cons=default_constraints, bnds=(-np.inf, np.inf),
             tol=1E-15, pseudoCorrection=False, dv_weight=0, max_dv=1E6,
-            independent=True, fixed_voltages = [], normvec=None
+            independent=True, fixed_voltages = [], normvec=None, epss=1e-4
     ):
         """
         Given an expansion points and a set of target coefficients, solves the least-
@@ -682,7 +682,6 @@ class VoltageGeneration(object):
                 key=lambda x: int(self.encode_string(x[0])))]
 
         C = self.generateCMatrix(R, cons=tcons)
-        print('C matrix: ', C, '\n')
 
         # not implemented; intended for doing fits including the pseudopotential
         # pseudoFit = np.zeros(1)
@@ -690,7 +689,6 @@ class VoltageGeneration(object):
         # Converts the target coefficient constraints in cons, which can include
         #   multiple points, into the vector y
         target_coeffs = np.zeros(1)
-        pseudo_coeffs = np.zeros(1)
         order_coeffs = np.zeros(1)
 
         for i in range(np.shape(R)[0]):
@@ -719,7 +717,6 @@ class VoltageGeneration(object):
             order_coeffs = np.vstack((order_coeffs, order_vec))
 
         target_coeffs = target_coeffs[1::]
-        print('target coeffs vec: ', target_coeffs, '\n')
 
         # we normalize coefficients based on the order of their monomial
         # quadratic gets multiplied by d^2, quartic by d^4, etc.
@@ -745,24 +742,19 @@ class VoltageGeneration(object):
             )
             total_cost = sq_diff
 
-            dv = la.norm(self.prev_voltages-voltages)
-            total_cost += dv*dv_weight
-            
-            voltage_norm = la.norm(voltages)
-            
-            ## LUpdate
-#             print(voltage_norm)
-#             if voltage_norm < 1 and not independent:
-#                 total_cost += min(1e-3, 1/(voltage_norm+1e-9))
-#             total_cost += voltage_norm*1e-8 #"Default" value
-#             total_cost += voltage_norm*1e-6
+            # dv = la.norm(self.prev_voltages-voltages)
+            # total_cost += dv*dv_weight
+            # voltage_norm = la.norm(voltages)
+            # total_cost += voltage_norm*1e-6
 
             return total_cost
 
         # JUPDATE: Is this maximum delta voltage even relevant any more?
         delta_v = lambda x: max_dv - np.max(np.abs(x-self.prev_voltages))
         cdict = ({'type': 'ineq', 'fun': delta_v})
-        
+
+        # LUPDATE: note that setting a custom lower bound for the end electrodes depends on the specific trap!
+        boundss = np.repeat([bnds], len(self.electrode_grouping)-len(fixed_voltages), axis=0)
         ret_val = sciopt.minimize(
             cost,
             method='SLSQP',
@@ -770,12 +762,9 @@ class VoltageGeneration(object):
             #x0=np.zeros((len(self.electrode_grouping, ))),
             tol=tol,
             constraints=cdict,
-            options={'maxiter':10000, 'eps':1e-5},
-            bounds=np.repeat([bnds], len(self.electrode_grouping)-len(fixed_voltages), axis=0),
+            options={'maxiter':10000, 'eps':epss},
+            bounds=boundss,
         )
-
-        # realized_coeffs = C.dot(ret_val.x)
-        # print(np.array([target_coeffs.flatten(), realized_coeffs]).T)
 
         if not ret_val.success:
             print("Optimization failed after %i iterations."%(ret_val.nit))
@@ -784,6 +773,9 @@ class VoltageGeneration(object):
 
         # Insert fixed voltages into array just before returning
         output_voltages = np.insert(ret_val.x, fixed_voltage_indices, fixed_voltage_values)
+        realized_coeffs = C.dot(output_voltages)
+        print('Target, Realized Coeffs:\n', np.array([target_coeffs.flatten(), realized_coeffs]).T)
+        print('Final cost value: ', ret_val.fun, '\n')
         return output_voltages
 
     # TODO clean up this function
