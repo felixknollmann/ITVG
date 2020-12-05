@@ -374,7 +374,7 @@ class VoltageGeneration(object):
 
         return f_tensor
 
-    def set_electrode_grouping(electrode_grouping):
+    def set_electrode_grouping(self, electrode_grouping):
         """
         Allows the electrode grouping to be changed,
         so that we don't need to reload grid files
@@ -621,7 +621,7 @@ class VoltageGeneration(object):
     def findControlVoltages(
             self, R, cons=default_constraints, bnds=(-np.inf, np.inf),
             tol=1E-15, pseudoCorrection=False, dv_weight=0, max_dv=1E6,
-            independent=True, fixed_voltages = [], 
+            independent=True, fixed_voltages = [], normvec=None, epss=1e-4
     ):
         """
         Given an expansion points and a set of target coefficients, solves the least-
@@ -689,7 +689,6 @@ class VoltageGeneration(object):
         # Converts the target coefficient constraints in cons, which can include
         #   multiple points, into the vector y
         target_coeffs = np.zeros(1)
-        pseudo_coeffs = np.zeros(1)
         order_coeffs = np.zeros(1)
 
         for i in range(np.shape(R)[0]):
@@ -731,31 +730,31 @@ class VoltageGeneration(object):
         #print(order_coeffs[1::])
         #print(normalization_vec[-1]*10)
 
-        normalization_vec[-1] = normalization_vec[-1]*5
-
+        if normvec is not None:
+            normalization_vec *= normvec
+            
         def cost(voltages):
             voltages = np.insert(voltages, fixed_voltage_indices, fixed_voltage_values)
             voltages = voltages.reshape(len(voltages), -1)
             realized = C.dot(voltages)
             sq_diff = la.norm(
-                (realized.reshape(-1)-target_coeffs.reshape(-1)) \
-                    * normalization_vec.reshape(-1)
+                (realized.reshape(-1)-target_coeffs.reshape(-1))*normalization_vec.reshape(-1)
             )
             total_cost = sq_diff
 
-            dv = la.norm(self.prev_voltages-voltages)
-            total_cost += dv*dv_weight
-            
-            voltage_norm = la.norm(voltages)
-            #total_cost += voltage_norm*1e-8 #"Default" value
-            total_cost += voltage_norm*1e-6
+            # dv = la.norm(self.prev_voltages-voltages)
+            # total_cost += dv*dv_weight
+            # voltage_norm = la.norm(voltages)
+            # total_cost += voltage_norm*1e-6
 
             return total_cost
 
         # JUPDATE: Is this maximum delta voltage even relevant any more?
         delta_v = lambda x: max_dv - np.max(np.abs(x-self.prev_voltages))
         cdict = ({'type': 'ineq', 'fun': delta_v})
-        
+
+        # LUPDATE: note that setting a custom lower bound for the end electrodes depends on the specific trap!
+        boundss = np.repeat([bnds], len(self.electrode_grouping)-len(fixed_voltages), axis=0)
         ret_val = sciopt.minimize(
             cost,
             method='SLSQP',
@@ -763,12 +762,12 @@ class VoltageGeneration(object):
             #x0=np.zeros((len(self.electrode_grouping, ))),
             tol=tol,
             constraints=cdict,
-            options={'maxiter':2000},
-            bounds=np.repeat([bnds], len(self.electrode_grouping)-len(fixed_voltages), axis=0),
+            options={'maxiter':10000, 'eps':epss},
+            bounds=boundss,
         )
 
-        # realized_coeffs = C.dot(ret_val.x)
-        # print(np.array([target_coeffs.flatten(), realized_coeffs]).T)
+        if not ret_val.success:
+            print("Optimization failed after %i iterations."%(ret_val.nit))
 
         if not ret_val.success:
             print("Optimization failed after %i iterations."%(ret_val.nit))
@@ -777,6 +776,9 @@ class VoltageGeneration(object):
 
         # Insert fixed voltages into array just before returning
         output_voltages = np.insert(ret_val.x, fixed_voltage_indices, fixed_voltage_values)
+        realized_coeffs = C.dot(output_voltages)
+        print('Target, Realized Coeffs:\n', np.array([target_coeffs.flatten(), realized_coeffs]).T)
+        print('Final cost value: ', ret_val.fun, '\n')
         return output_voltages
 
     # TODO clean up this function
@@ -922,8 +924,8 @@ class VoltageGeneration(object):
         config : ?
             Grouped electrode configuration
         """
-        #config = np.array([list(self.electrode_grouping), config]).T
-        coeffs = self.getCoefficientsForElVoltage(config, R)
+        # config = np.array([list(self.electrode_grouping), config]).T
+        # coeffs = self.getCoefficientsForElVoltage(config, R)
         # if printing:
         #     print("coeffs without the RF:", coeffs)
 
@@ -932,33 +934,34 @@ class VoltageGeneration(object):
         if printing:
             print("coeffs with the RF:", coeffs)
 
-        xx = coeffs[self.function_map['xx']]
-        xy = coeffs[self.function_map['xy']]
-        xz = coeffs[self.function_map['xz']]
-        yy = coeffs[self.function_map['yy']]
-        yz = coeffs[self.function_map['yz']]
-        zz = coeffs[self.function_map['zz']]
+#         xx = coeffs[self.function_map['xx']]
+#         xy = coeffs[self.function_map['xy']]
+#         xz = coeffs[self.function_map['xz']]
+#         yy = coeffs[self.function_map['yy']]
+#         yz = coeffs[self.function_map['yz']]
+#         zz = coeffs[self.function_map['zz']]
 
-        hessian = np.array([
-            [xx, .5*xy, .5*xz],
-            [.5*xy, yy, .5*yz],
-            [.5*xz, .5*yz, zz]
-        ])
+#         hessian = np.array([
+#             [xx, .5*xy, .5*xz],
+#             [.5*xy, yy, .5*yz],
+#             [.5*xz, .5*yz, zz]
+#         ])
 
-        eigvals, v = scipy.linalg.eigh(hessian)
-        eigvecs = v.T
-        sec_freqs = np.sqrt(2*eigvals*ELEM_CHARGE/(self.m*self.scale**2))/(2*np.pi)
+#         eigvals, v = scipy.linalg.eigh(hessian)
+#         eigvecs = v.T
+#         sec_freqs = np.sqrt(2*eigvals*ELEM_CHARGE/(self.m*self.scale**2))/(2*np.pi)
 
-        if printing:
-            # print("Hessian:")
-            # print(hessian)
+#         if printing:
+#             # print("Hessian:")
+#             # print(hessian)
 
-            print("Frequencies in Hz:", sec_freqs)
-            # print("Corresponding axes (as row vectors):\n", eigvecs)
-            print("Tilt of each eigenvector relative to +x in x-z plane:\n", \
-              (np.arctan(eigvecs[:, 2]/eigvecs[:, 0])*180/np.pi))
+#             print("Frequencies in Hz:", sec_freqs)
+#             # print("Corresponding axes (as row vectors):\n", eigvecs)
+#             print("Tilt of each eigenvector relative to +x in x-z plane:\n", \
+#               (np.arctan(eigvecs[:, 2]/eigvecs[:, 0])*180/np.pi))
 
-        return hessian, sec_freqs, eigvecs
+#         return hessian, sec_freqs, eigvecs
+        return coeffs
 
     def tilt_with_pseudo(self, R, theta_target, uu, delta=3):
         """
@@ -1092,4 +1095,4 @@ class VoltageGeneration(object):
 
     # Used to sort fitting functions
     def encode_string(self, s):
-        return s.replace('x', '1').replace('y', '2').replace('z', '3')
+        return s.replace('x', '1').replace('y', '2').replace('z', '3').replace('const', '0')
