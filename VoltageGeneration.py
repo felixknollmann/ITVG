@@ -769,9 +769,6 @@ class VoltageGeneration(object):
         if not ret_val.success:
             print("Optimization failed after %i iterations."%(ret_val.nit))
 
-        if not ret_val.success:
-            print("Optimization failed after %i iterations."%(ret_val.nit))
-
         self.prev_voltages = ret_val.x
 
         # Insert fixed voltages into array just before returning
