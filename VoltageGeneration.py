@@ -734,16 +734,17 @@ class VoltageGeneration(object):
             normalization_vec *= normvec
             
         def cost(voltages):
+            dv = la.norm(self.prev_voltages.reshape(-1)-voltages.reshape(-1))
+            total_cost = dv*dv_weight
+            
             voltages = np.insert(voltages, fixed_voltage_indices, fixed_voltage_values)
             voltages = voltages.reshape(len(voltages), -1)
             realized = C.dot(voltages)
             sq_diff = la.norm(
                 (realized.reshape(-1)-target_coeffs.reshape(-1))*normalization_vec.reshape(-1)
             )
-            total_cost = sq_diff
+            total_cost = total_cost + sq_diff
 
-            # dv = la.norm(self.prev_voltages-voltages)
-            # total_cost += dv*dv_weight
             # voltage_norm = la.norm(voltages)
             # total_cost += voltage_norm*1e-6
 
@@ -762,7 +763,7 @@ class VoltageGeneration(object):
             #x0=np.zeros((len(self.electrode_grouping, ))),
             tol=tol,
             constraints=cdict,
-            options={'maxiter':10000, 'eps':epss},
+            options={'maxiter':2000, 'eps':epss},
             bounds=boundss,
         )
 
@@ -775,7 +776,8 @@ class VoltageGeneration(object):
         output_voltages = np.insert(ret_val.x, fixed_voltage_indices, fixed_voltage_values)
         realized_coeffs = C.dot(output_voltages)
         print('Target, Realized Coeffs:\n', np.array([target_coeffs.flatten(), realized_coeffs]).T)
-        print('Final cost value: ', ret_val.fun, '\n')
+        print('Final cost value: ', ret_val.fun)
+        print('Number of iterations: ', ret_val.nit, '\n')
         return output_voltages
 
     # TODO clean up this function
