@@ -79,7 +79,7 @@ def compute_pseudopot(e_field_arr, v_rf, mass, rf_omega, scale):
 
 
 def import_unit_potentials(
-    path,
+	path,
     name,
     rf_electrodes,
     v_rf,
@@ -131,6 +131,7 @@ def import_unit_potentials(
     -------
     interpolators_dict : dict
     spaces : tuple
+    grid_file_data_dict : dict
     """
 
     cwd = os.getcwd()
@@ -139,6 +140,7 @@ def import_unit_potentials(
     os.chdir(cwd)
 
     interpolators_dict = {}
+    grid_file_data_dict = {}
 
     for fname in files:
         grid_file_name_regex = r'^{}_(\d+)\.txt$'.format(name)
@@ -181,11 +183,12 @@ def import_unit_potentials(
             interp_data = potential_arr[:, 3].reshape(dimensions, order='F')
             interpolator = RegularGridInterpolator(spaces, interp_data)
             interpolators_dict[electrode_num] = interpolator
+            grid_file_data_dict[electrode_num] = grid_file_data
 
     if verbose:
-        print('Potentials imported')
+        print('Potentials imported. (dev version)')
 
-    return interpolators_dict, spaces
+    return grid_file_data_dict, interpolators_dict, spaces, dimensions
 
 
 def cartesian_product_ysort(xpts, ypts, zpts):
@@ -290,7 +293,7 @@ class VoltageGeneration(object):
         self.scale = scale
         self.trap_length_scale = 5e-6 / scale
 
-        self.unit_potentials, self.spaces = import_unit_potentials(
+        self.grid_file_data, self.unit_potentials, self.spaces, self.dimensions = import_unit_potentials(
             grid_path, grid_name, self.rf_electrodes, self.v_rf, self.m,
             self.rf_omega, self.scale, verbose=verbose)
         self.xs, self.ys, self.zs = self.spaces
@@ -318,6 +321,51 @@ class VoltageGeneration(object):
 
         self.coeff_cache = {}
         self.prev_voltages = None
+
+    def set_rf_voltage(self, v_rf):
+        if self.grid_file_data is None:
+            self.grid_file_data, self.unit_potentials, self.spaces, self.dimensions = import_unit_potentials(
+            grid_path, grid_name, self.rf_electrodes, v_rf, self.m,
+            self.rf_omega, self.scale, verbose=verbose)
+        else:
+            self.unit_potentials = {}
+
+            for k, v in self.grid_file_data.items():
+                potential_arr = np.zeros((0, 4))  # x, y, z, (pseudo)potential
+
+                # TODO refactor this out and test
+                if k not in self.rf_electrodes:
+                    potential_arr = v[:, 0:4]
+                else:
+                    e_field_arr = v[:, 4:7]
+                    pseudopot = compute_pseudopot(
+                        e_field_arr, v_rf, self.m, self.rf_omega, self.scale)
+
+                    potential_arr = np.concatenate(
+                        [v[:, 0:3], pseudopot.reshape(-1, 1)],
+                        axis=1
+                    )
+
+                interp_data = potential_arr[:, 3].reshape(self.dimensions, order='F')
+                interpolator = RegularGridInterpolator(self.spaces, interp_data)
+                self.unit_potentials[k] = interpolator
+        self.v_rf = v_rf
+
+    def reload_gridfiles(self, grid_path, grid_name, rf_electrodes=None, v_rf=None, mass=None, rf_omega=None, scale=None, verbose=True):
+        if rf_electrodes:
+        	self.rf_electrodes = rf_electrodes
+        if v_rf:
+        	self.v_rf = v_rf
+        if mass:
+        	self.m = mass
+        if rf_omega:
+        	self.rf_omega = rf_omega
+        if scale:
+        	self.scale = scale
+
+        self.grid_file_data, self.unit_potentials, self.spaces, self.dimensions = import_unit_potentials(
+            grid_path, grid_name, self.rf_electrodes, self.v_rf, self.m,
+            self.rf_omega, self.scale, verbose=verbose)
 
     def is_coord_in_bounds(self, position):
         """
