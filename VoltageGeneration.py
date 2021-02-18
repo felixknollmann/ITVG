@@ -981,31 +981,31 @@ class VoltageGeneration(object):
         if printing:
             print("coeffs with the RF:", coeffs)
 
-#         xx = coeffs[self.function_map['xx']]
-#         xy = coeffs[self.function_map['xy']]
-#         xz = coeffs[self.function_map['xz']]
-#         yy = coeffs[self.function_map['yy']]
-#         yz = coeffs[self.function_map['yz']]
-#         zz = coeffs[self.function_map['zz']]
+        xx = coeffs[self.function_map['xx']]
+        xy = coeffs[self.function_map['xy']]
+        xz = coeffs[self.function_map['xz']]
+        yy = coeffs[self.function_map['yy']]
+        yz = coeffs[self.function_map['yz']]
+        zz = coeffs[self.function_map['zz']]
 
-#         hessian = np.array([
-#             [xx, .5*xy, .5*xz],
-#             [.5*xy, yy, .5*yz],
-#             [.5*xz, .5*yz, zz]
-#         ])
+        hessian = np.array([
+            [xx, .5*xy, .5*xz],
+            [.5*xy, yy, .5*yz],
+            [.5*xz, .5*yz, zz]
+        ])
 
-#         eigvals, v = scipy.linalg.eigh(hessian)
-#         eigvecs = v.T
-#         sec_freqs = np.sqrt(2*eigvals*ELEM_CHARGE/(self.m*self.scale**2))/(2*np.pi)
+        eigvals, v = scipy.linalg.eigh(hessian)
+        eigvecs = v.T
+        sec_freqs = np.sqrt(2*eigvals*ELEM_CHARGE/(self.m*self.scale**2))/(2*np.pi)
 
-#         if printing:
-#             # print("Hessian:")
-#             # print(hessian)
+        if printing:
+            # print("Hessian:")
+            # print(hessian)
 
-#             print("Frequencies in Hz:", sec_freqs)
-#             # print("Corresponding axes (as row vectors):\n", eigvecs)
-#             print("Tilt of each eigenvector relative to +x in x-z plane:\n", \
-#               (np.arctan(eigvecs[:, 2]/eigvecs[:, 0])*180/np.pi))
+            print("Frequencies in Hz:", sec_freqs)
+            # print("Corresponding axes (as row vectors):\n", eigvecs)
+            print("Tilt of each eigenvector relative to +x in x-z plane:\n", \
+              (np.arctan(eigvecs[:, 2]/eigvecs[:, 0])*180/np.pi))
 
 #         return hessian, sec_freqs, eigvecs
         return coeffs
