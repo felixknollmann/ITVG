@@ -79,7 +79,7 @@ def compute_pseudopot(e_field_arr, v_rf, mass, rf_omega, scale):
 
 
 def import_unit_potentials(
-	path,
+    path,
     name,
     rf_electrodes,
     v_rf,
