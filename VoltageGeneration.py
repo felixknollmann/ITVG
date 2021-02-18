@@ -79,7 +79,7 @@ def compute_pseudopot(e_field_arr, v_rf, mass, rf_omega, scale):
 
 
 def import_unit_potentials(
-	path,
+    path,
     name,
     rf_electrodes,
     v_rf,
@@ -728,7 +728,6 @@ class VoltageGeneration(object):
             #  self.default_constraints is a list of tuples and not a list of lists
             tcons += [sorted(dict(self.default_constraints + conset).items(),
                 key=lambda x: int(self.encode_string(x[0])))]
-
         C = self.generateCMatrix(R, cons=tcons)
 
         # not implemented; intended for doing fits including the pseudopotential
@@ -823,7 +822,7 @@ class VoltageGeneration(object):
         # Insert fixed voltages into array just before returning
         output_voltages = np.insert(ret_val.x, fixed_voltage_indices, fixed_voltage_values)
         realized_coeffs = C.dot(output_voltages)
-        print('Target, Realized Coeffs:\n', np.array([target_coeffs.flatten(), realized_coeffs]).T)
+        print('Target, Realized Coeffs:\n', np.concatenate([np.array(tcons[0]), realized_coeffs.reshape(-1,1)], axis=1))
         print('Final cost value: ', ret_val.fun)
         print('Number of iterations: ', ret_val.nit, '\n')
         return output_voltages
@@ -1007,7 +1006,7 @@ class VoltageGeneration(object):
             print("Tilt of each eigenvector relative to +x in x-z plane:\n", \
               (np.arctan(eigvecs[:, 2]/eigvecs[:, 0])*180/np.pi))
 
-#         return hessian, sec_freqs, eigvecs
+        # return hessian, sec_freqs, eigvecs
         return coeffs
 
     def tilt_with_pseudo(self, R, theta_target, uu, delta=3):
