@@ -1005,6 +1005,9 @@ class VoltageGeneration(object):
             # print("Corresponding axes (as row vectors):\n", eigvecs)
             print("Tilt of each eigenvector relative to +x in x-z plane:\n", \
               (np.arctan(eigvecs[:, 2]/eigvecs[:, 0])*180/np.pi))
+            print("Each eigenvector in spherical coordinates (theta, phi):\n", \
+              (np.arccos(eigvecs[:, 2])*180/np.pi),\
+                 np.arctan(eigvecs[:, 1]/eigvecs[:, 0])*180/np.pi)
 
         # return hessian, sec_freqs, eigvecs
         return coeffs
