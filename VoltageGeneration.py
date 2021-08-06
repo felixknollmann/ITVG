@@ -165,6 +165,7 @@ def import_unit_potentials(
             if electrode_num not in rf_electrodes:
                 potential_arr = grid_file_data[:, 0:4]
             else:
+
                 e_field_arr = grid_file_data[:, 4:7]
                 pseudopot = compute_pseudopot(
                     e_field_arr, v_rf, mass, rf_omega, scale)
@@ -621,7 +622,8 @@ class VoltageGeneration(object):
     def findControlVoltages(
             self, R, cons=default_constraints, bnds=(-np.inf, np.inf),
             tol=1E-15, pseudoCorrection=False, dv_weight=0, max_dv=1E6,
-            independent=True, fixed_voltages = [], normvec=None, epss=1e-4
+            independent=True, fixed_voltages = [], normvec=None, epss=1e-4,
+            guess=[],
     ):
         """
         Given an expansion points and a set of target coefficients, solves the least-
@@ -648,6 +650,7 @@ class VoltageGeneration(object):
             when true, do not use the previous voltage solution in the constraints
         independent : list of tuples
             each tuple contains the (index, voltage) for a constrained electrode
+        guess : initial guess for the voltages
 
         Returns
         -------
@@ -671,6 +674,9 @@ class VoltageGeneration(object):
                 or len(self.prev_voltages) != len(self.electrode_grouping, ) - len(fixed_voltages)):
             self.prev_voltages = np.zeros((len(self.electrode_grouping, ) - len(fixed_voltages)))
 
+        if len(guess) != 0:
+            self.prev_voltages = np.array(guess)
+
         # Ensures that BOTH the default coefficients and the supplied coefficients
         #   are used in the generating of the C matrix; also sorts the coefficients
         #   so they're in the correct, ascending order
@@ -680,6 +686,8 @@ class VoltageGeneration(object):
             #  self.default_constraints is a list of tuples and not a list of lists
             tcons += [sorted(dict(self.default_constraints + conset).items(),
                 key=lambda x: int(self.encode_string(x[0])))]
+            #tcons += [sorted(dict(conset).items(),
+            #    key=lambda x: int(self.encode_string(x[0])))]
 
         C = self.generateCMatrix(R, cons=tcons)
 
@@ -768,8 +776,10 @@ class VoltageGeneration(object):
 
         if not ret_val.success:
             print("Optimization failed after %i iterations."%(ret_val.nit))
+            print(ret_val.message)
 
         self.prev_voltages = ret_val.x
+        print(self.prev_voltages)
 
         # Insert fixed voltages into array just before returning
         output_voltages = np.insert(ret_val.x, fixed_voltage_indices, fixed_voltage_values)
