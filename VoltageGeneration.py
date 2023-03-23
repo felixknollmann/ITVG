@@ -770,7 +770,7 @@ class VoltageGeneration(object):
             #x0=np.zeros((len(self.electrode_grouping, ))),
             tol=tol,
             constraints=cdict,
-            options={'maxiter':10000, 'eps':epss},
+            options={'maxiter':20000, 'eps':epss},
             bounds=boundss,
         )
 
