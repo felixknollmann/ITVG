@@ -93,13 +93,19 @@ def genvoltstilt(pos,tilt,**fcvopts):
     #print("Time taken: {:.3f} s".format(time.time()-t))
 tilted_voltages = genvoltstilt(R,20)
 
-def printvolts(vv):
+def printvolts(vvv,fbear=False):
+    vv = vvv.tolist()
+    if fbear:
+        vv[11:12] *= 2
+        vv[37:38] *= 2
+        vv[48:49] *= 2
     out = "["
     for t in vv:
         out += "%.2f, " %(t)
     out = out[:-2] + "]"
     print(out)
-printvolts(tilted_voltages)
+    
+printvolts(tilted_voltages,fbear=True)
 
 def switchvolts(vv):
     return [vv[i] for i in [0,1,2,7,6,5,4,3]]
