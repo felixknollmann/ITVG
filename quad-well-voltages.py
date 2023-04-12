@@ -34,13 +34,13 @@ namebear = "fourbearer"
 path = pathbear
 name = namebear
 
-default_constraints = [('x', 0), ('y', 0), ('z', 0)]
+default_constraints = [('x', 100), ('y', 0), ('z', 0)]
 
 grouping_offset = [[1,2,3],[4,5],[6,7,8,9],[10],[11],[12,13,14,15],[16,17],[18,19,20]]
 grouping_standard = [[1,2,3,4],[5],[6,7,8,9],[10],[11],[12,13,14,15],[16],[17,18,19,20]]
 grouping_doublewell = [[1],[2],[3],[4,5],[6],[7],[8,9],[10],[11],[12,13],[14],[15],[16,17],[18],[19],[20]]
 
-grouping_fourbear4well = [[i] for i in range(1,52) if i not in [13,39,50]] # All separate, exclude joined wirebonds
+grouping_fourbear4well = [[i] for i in range(1,52) if i not in [13,39,48,50]] # All separate, exclude joined wirebonds and ground plane
 
 start_time = time.time()
 vg = VoltageGeneration.VoltageGeneration(
@@ -67,7 +67,7 @@ zzcons = 1 * yycons
 constraints = [('yy', yycons), ('xx', xxcons), ('zz', zzcons), ('xy', 0), ('yz', 0), ('xz', 0)]
 constraints = [constraints]*4
 
-R = [[0, 300, 50],[0, -300, 50],[0,900,50],[0,-900,50]]
+R = [[0, 300, 49.35],[0, -300, 49.35],[0,900,49.35],[0,-900,49.35]]
 
 def genvolts(pos):
     t = time.time()
@@ -79,11 +79,17 @@ def genvolts(pos):
 
 
 
-def genvoltstilt(pos,tilt,**fcvopts):
+def genvoltstilt(pos,tilt,futz,**fcvopts):
     t = time.time()
     xxt, xzt, zzt = VoltageGeneration.rotate_coeffs(np.radians(tilt), xxcons, 0, zzcons)
-    constraints = [('yy', yycons), ('xx', xxt), ('zz', zzt), ('xz', xzt), ('xy', 0), ('yz', 0)]
-    tilted_voltages = vg.findControlVoltages(pos, cons=[constraints]*4, **fcvopts)
+    constraints = [('yy', yycons), ('xx', xxt), ('zz', zzt), ('xz', xzt), ('xy', 0), ('yz', 0),('yyy',0),('yyz',0)]
+    constraints = [('x',0),('y',0),('z',0)] + constraints
+    constraints = [[c for c in constraints] for d in range(4)]
+    constraints[1] += [('xyy',0)]
+    constraints[2] += [('xyy',0)]
+    constraints[3][1] = ('y',futz)
+    print(constraints)
+    tilted_voltages = vg.findControlVoltages(pos, cons=constraints, **fcvopts)
     return tilted_voltages
     #print("Tilted Voltages: %s")
     #pp(tilted_voltages)
@@ -91,7 +97,42 @@ def genvoltstilt(pos,tilt,**fcvopts):
     #print("ungrouped tilted voltages:")
     #pp(ungrouped_voltages)
     #print("Time taken: {:.3f} s".format(time.time()-t))
-tilted_voltages = genvoltstilt(R,20)
+
+tilted_voltages2 = genvoltstilt(R,10,1e-4,epss=1e-5)
+tilted_voltages1 = genvoltstilt(R,10,-1e-4,epss=1e-5)
+a = tilted_voltages2 - tilted_voltages1
+biggest = np.array(a)
+biggest[abs(a)<max(abs(a))/2]=0
+biggest
+
+
+def genshims(pos,dir,zone,**fcvopts):
+    t = time.time()
+    constraints =  [('x',0),   ('y',0),   ('z',0)  ]
+    constraints += [('yy', 0), ('xx', 0), ('zz', 0)]
+    constraints += [('xz', 0), ('xy', 0), ('yz', 0)]
+    constraints += [('yyy',0), ('yyz',0)]
+    constraints = [[c for c in constraints] for _ in range(4)]
+    constraints[1] += [('xyy',0)]
+    constraints[2] += [('xyy',0)]
+    constraints[zone-1][int(vg.encode_string(dir))-1] = (dir,1e-4)
+    print(constraints)
+    shim_voltages = vg.findControlVoltages(pos, cons=constraints, **fcvopts)
+    return shim_voltages
+
+x1 = genshims(R,'x',1)
+x2 = genshims(R,'x',2)
+x3 = genshims(R,'x',3)
+x4 = genshims(R,'x',4)
+y1 = genshims(R,'y',1)
+y2 = genshims(R,'y',2)
+y3 = genshims(R,'y',3)
+y4 = genshims(R,'y',4)
+z1 = genshims(R,'z',1)
+z2 = genshims(R,'z',2)
+z3 = genshims(R,'z',3)
+z4 = genshims(R,'z',4)
+
 
 def printvolts(vvv,fbear=False):
     vv = vvv.tolist()
@@ -101,10 +142,28 @@ def printvolts(vvv,fbear=False):
         vv[48:49] *= 2
     out = "["
     for t in vv:
-        out += "%.2f, " %(t)
+        out += "%.4f\n" %(t)
     out = out[:-2] + "]"
     print(out)
-    
+
+def printAllShims():
+    out = ""
+    for i in range(len(x1)+4):
+        for dir in ['x','y','z']:
+            for zone in range(1,5,1):
+                vv = globals()[f"{dir}{zone}"].tolist()
+                vv[11:12] *= 2
+                vv[37:38] *= 2
+                vv[47:47] = [0]
+                vv[48:49] *= 2
+                out += f"{vv[i]:+.4f}\t"
+        out = out[:-1] + "\n"
+    print(out)
+
+printAllShims()
+
+
+
 printvolts(tilted_voltages,fbear=True)
 
 def switchvolts(vv):
