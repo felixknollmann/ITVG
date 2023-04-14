@@ -612,8 +612,42 @@ class VoltageGeneration(object):
         for r, c in zip(R, cons):
             # Should this be vstack? TODO: Fix this?
             C = np.vstack((C, self.generateCMatrixPt(r, c)))
-
+        #print(C[1::])
         return C[1::]
+
+
+    # convert coeffs
+    def target_coeff_conversion(self, R, tcons):
+        # Converts the target coefficient constraints in cons, which can include
+        #   multiple points, into the vector y
+        target_coeffs = np.zeros(1)
+        order_coeffs = np.zeros(1)
+        for i in range(np.shape(R)[0]):
+            target_cons = {}
+            # Populate the vector with the constraints
+            for (k, v) in tcons[i]:
+                target_cons[k] = v
+            # Masks the constraint vector to only hold the desired coefficients,
+            #   instead of all of the coefficients
+            mask_vec = np.zeros((len(self.fit_functions.keys()), 1), dtype=bool)
+            target_vec = np.zeros((len(self.fit_functions.keys()), 1))
+            order_vec = np.zeros((len(self.fit_functions.keys()), 1), dtype=int)
+            for k in target_cons.keys():
+                # canonical integer associated with the constraint
+                # (e.g. 'xx' might be the 4th constraint)
+                constraint_index = self.function_map[k]
+                target_vec[constraint_index] = target_cons[k]
+                mask_vec[constraint_index] = True
+                order_vec[constraint_index] = 0 if k == 'const' else len(k)
+            target_vec = np.reshape(target_vec[mask_vec], (-1, 1))
+            order_vec = np.reshape(order_vec[mask_vec], (-1, 1))
+            target_coeffs = np.vstack((target_coeffs, target_vec))
+            order_coeffs = np.vstack((order_coeffs, order_vec))
+        target_coeffs = target_coeffs[1::]
+        return(target_coeffs)
+
+
+
 
     # TODO clean up this function
     # Change dV constraint to be an absolute voltage rather than a distance
@@ -667,6 +701,7 @@ class VoltageGeneration(object):
 
         for i in range(len(fixed_voltage_indices)):
             fixed_voltage_indices[i] -= i
+
 
         # JUPDATE: Is there a safer way to handle cases like when you switch which electrodes are constrained between fits?
         if (independent
@@ -748,7 +783,9 @@ class VoltageGeneration(object):
             sq_diff = la.norm(
                 (realized.reshape(-1)-target_coeffs.reshape(-1))*normalization_vec.reshape(-1)
             )
-            total_cost = sq_diff
+            total_cost = sq_diff + np.mean(abs(voltages))*1e-4
+
+            
 
             # dv = la.norm(self.prev_voltages-voltages)
             # total_cost += dv*dv_weight
