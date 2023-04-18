@@ -78,12 +78,54 @@ def genvolts(pos):
 
 def genConstraints4Traps(tilt):
     xxt, xzt, zzt = VoltageGeneration.rotate_coeffs(np.radians(tilt), xxcons, 0, zzcons)
-    constraints = [('xx', xxt), ('zz', zzt), ('xz', xzt), ('yz', 0)]
+    constraints = [('xx', xxt), ('xz', xzt), ('yz', 0), ('zz', zzt)]
     constraints = [('x',0),('y',0),('z',0)] + constraints
     constraints = [[c for c in constraints] for d in range(4)]
     return constraints
 
+def genConstraintMatrixFewest(tilt):
+    # Constrain zz's to be the same but unspecified.
+    constraintsZZ = [[('zz',0)]]*4
+    CmatZZs = vg.generateCMatrix(R,constraintsZZ)
+    for i in range(3):
+        CmatZZs[i+1] -= CmatZZs[0]
+    
+    CmatZZs = CmatZZs[1:]
+    
+    # Constrain first derivatives, trap strengths, alignment with RF null 
+    constraints = [('xy',0),('yy', yycons),('yz',0)]
+    constraints = [('x',0),('y',0),('z',0)] + constraints
+    constraints = [[c for c in constraints] for d in range(4)]
+    Cmat = vg.generateCMatrix(R,constraints)
+    tcs = vg.target_coeff_conversion(R,constraints)
+    
+    # Constrain tilts.
+    # # Oh hey it factorizes!
+    # # x=c-a, y=2b, z = cot(T)
+    # # (x+yz)^2 = x^2+y^2
+    # # 2xyz + y^2z^2 = y^2
+    # # 2xz = y(1-z^2)
+    # # 2x = y(1/z - z)
+    rows = []
+    for r in [-900,-300,300,900]:
+        CmatXZ = vg.generateCMatrix([[0,r,49.35]],[[('xx',0),('xz',0),('zz',0)]])
+        x = CmatXZ[2]-CmatXZ[0]
+        y = 2*CmatXZ[1]
+        zz = 1/np.tan(tilt*np.pi/180)
+        z = 1/zz-zz
+        rows += [y*z-2*x]
+    
+    # Now put the matrix together.
+    fullMat = np.concatenate((Cmat,CmatZZs,rows))
+    tcs2 = np.concatenate((tcs,[[0]]*7))
+    return np.linalg.lstsq(fullMat, tcs2)
 
+genConstraintMatrixFewest(10)[0]
+
+
+
+
+    return constraints
 
 def genvoltstilt(pos,tilt,futz,**fcvopts):
     t = time.time()
