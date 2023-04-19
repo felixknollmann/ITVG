@@ -40,7 +40,7 @@ grouping_offset = [[1,2,3],[4,5],[6,7,8,9],[10],[11],[12,13,14,15],[16,17],[18,1
 grouping_standard = [[1,2,3,4],[5],[6,7,8,9],[10],[11],[12,13,14,15],[16],[17,18,19,20]]
 grouping_doublewell = [[1],[2],[3],[4,5],[6],[7],[8,9],[10],[11],[12,13],[14],[15],[16,17],[18],[19],[20]]
 
-grouping_fourbear4well = [[i] for i in range(1,52) if i not in [13,39,48,50]] # All separate, exclude joined wirebonds and ground plane
+grouping_fourbear4well = [[i] for i in range(1,52) if i not in [13,39,48,50]] # All separate, exclude joined wirebonds and ground plane and RF
 
 start_time = time.time()
 vg = VoltageGeneration.VoltageGeneration(
@@ -59,45 +59,28 @@ print("Imported grid files in {:.2f} s".format(time.time() - start_time))
 amu = 1.66053904e-27  # kg
 m_ion = 88 * amu  # for Sr88
 ax_freq = 1.3e6
-
 yycons = 0.5 * m_ion * (2 * np.pi * ax_freq)**2 * (1e-6)**2 / 1.602e-19  # 1/2 m omega^2
-xxcons = -0.2 * yycons
-zzcons = -0.8 * yycons
-
-constraints = [('yy', yycons), ('xx', xxcons), ('zz', zzcons), ('xy', 0), ('yz', 0), ('xz', 0)]
-constraints = [constraints]*4
 
 R = [[0,-900,49.35],[0, -300, 49.35],[0, 300, 49.35],[0,900,49.35]]
 
-def genvolts(pos):
-    t = time.time()
-    app_voltages = vg.findControlVoltages([pos], cons=[constraints])
-    print("Perpendicular Voltages:") 
-    pp(app_voltages)
-    print("\nTime taken: {:.3f} s".format(time.time()-t))
+vg.electrode_grouping = vg.electrode_grouping[:-1]
 
-def genConstraints4Traps(tilt):
-    xxt, xzt, zzt = VoltageGeneration.rotate_coeffs(np.radians(tilt), xxcons, 0, zzcons)
-    constraints = [('xx', xxt), ('xz', xzt), ('yz', 0), ('zz', zzt)]
-    constraints = [('x',0),('y',0),('z',0)] + constraints
-    constraints = [[c for c in constraints] for d in range(4)]
-    return constraints
+#vg.generateCMatrix(R,[[('xx',0)]]*4).dot(genConstraintMatrixFewest(30)[0]) 
+def directInvert(tilt):
 
-def genConstraintMatrixFewest(tilt):
     # Constrain zz's to be the same but unspecified.
     constraintsZZ = [[('zz',0)]]*4
     CmatZZs = vg.generateCMatrix(R,constraintsZZ)
     for i in range(3):
         CmatZZs[i+1] -= CmatZZs[0]
-    
     CmatZZs = CmatZZs[1:]
     
     # Constrain first derivatives, trap strengths, alignment with RF null 
     constraints = [('xy',0),('yy', yycons),('yz',0)]
     constraints = [('x',0),('y',0),('z',0)] + constraints
-    constraints = [[c for c in constraints] for d in range(4)]
+    constraints = [[c for c in constraints] for _ in range(4)]
     Cmat = vg.generateCMatrix(R,constraints)
-    tcs = vg.target_coeff_conversion(R,constraints)
+    tcs, _ = vg.target_coeff_conversion(R,constraints)
     
     # Constrain tilts.
     # # Oh hey it factorizes!
@@ -120,65 +103,31 @@ def genConstraintMatrixFewest(tilt):
     tcs2 = np.concatenate((tcs,[[0]]*7))
     return np.linalg.lstsq(fullMat, tcs2)
 
-genConstraintMatrixFewest(10)[0]
-
-
-
-
-    return constraints
-
-def genvoltstilt(pos,tilt,futz,**fcvopts):
-    t = time.time()
-    xxt, xzt, zzt = VoltageGeneration.rotate_coeffs(np.radians(tilt), xxcons, 0, zzcons)
-    constraints = [('yy', yycons), ('xx', xxt), ('zz', zzt), ('xz', xzt), ('xy', 0), ('yz', 0),('yyy',0),('yyz',0)]
-    constraints = [('x',0),('y',0),('z',0)] + constraints
-    constraints = [[c for c in constraints] for d in range(4)]
-    constraints[1] += [('xyy',0)]
-    constraints[2] += [('xyy',0)]
-    constraints[3][1] = ('y',futz)
-    print(constraints)
-    tilted_voltages = vg.findControlVoltages(pos, cons=constraints, **fcvopts)
-    return tilted_voltages
-    #print("Tilted Voltages: %s")
-    #pp(tilted_voltages)
-    #ungrouped_voltages = vg.ungroup_configuration(tilted_voltages)
-    #print("ungrouped tilted voltages:")
-    #pp(ungrouped_voltages)
-    #print("Time taken: {:.3f} s".format(time.time()-t))
-
-#tilted_voltages2 = genvoltstilt(R,10,1e-4,epss=1e-5)
-#tilted_voltages1 = genvoltstilt(R,10,-1e-4,epss=1e-5)
-#a = tilted_voltages2 - tilted_voltages1
-#biggest = np.array(a)
-#biggest[abs(a)<max(abs(a))/2]=0
-#biggest
-
-def genshims(pos,dir,zone,**fcvopts):
-    constraints = shimConstraints(dir,zone,1e-4)
+def genshims(pos,dir,zone,cs = ['x','y','z']):
+    constraints = shimConstraints(dir,zone,1e-4,cs)
     Cmat = vg.generateCMatrix(pos,constraints)
-    tcs =     vg.target_coeff_conversion(R, constraints)
+    tcs, _ = vg.target_coeff_conversion(R, constraints)
     shim_voltages = np.linalg.lstsq(Cmat, tcs)
     return shim_voltages[0]
 
 def simpleSolve(pos,constraints):
     Cmat = vg.generateCMatrix(pos,constraints)
-    tcs = vg.target_coeff_conversion(pos,constraints)
+    tcs, _ = vg.target_coeff_conversion(pos,constraints)
     return np.linalg.lstsq(Cmat, tcs)[0]
 
-def shimConstraints(dir,zone,shimval):
-    constraints =  [('x',0),   ('y',0),   ('z',0)  ]
-    #constraints += [('yy', 0), ('xx', 0), ('zz', 0)]
-    #constraints += [('xz', 0), ('xy', 0), ('yz', 0)]
-    #constraints += [('yyy',0), ('yyyy',0)]
+def shimConstraints(dir,zone,shimval,cs):
+    constraints = []
+    for c in cs:
+        constraints += [(c,0)]
     constraints = [[c for c in constraints] for _ in range(4)]
-    #constraints += [[d for d in [('x',0),('y',0),('z',0)]] for _ in range(3)]
-    #constraints[5] += [('yy',0)]
-    #constraints[1] += [('xxxx',0)]
-    #constraints[2] += [('xxxx',0)]
     constraints[zone-1][int(vg.encode_string(dir))-1] = (dir,shimval)
     return constraints
 
-if True:
+def checkTerm(voltageset,terms):
+    return vg.generateCMatrix(R,[[(term,0) for term in terms]]*4).dot(voltageset)
+
+
+if False:
     if [51] in vg.electrode_grouping:
         vg.electrode_grouping.remove([51])
     x1 = genshims(R,'x',1)
@@ -207,12 +156,6 @@ def printvolts(vvv,fbear=False):
     out = out[:-2] + "]"
     print(out)
 
-if True:
-    cc = genConstraints4Traps(10)
-    vv = simpleSolve(R,cc)
-    printvolts(vv,fbear=True)
-
-
 def printAllShims():
     out = ""
     for i in range(len(x1)+4):
@@ -231,7 +174,7 @@ def printAllShims():
 
 
 
-#printvolts(tilted_voltages,fbear=True)
+printvolts(directInvert(30)[0],fbear=True)
 
-def switchvolts(vv):
-    return [vv[i] for i in [0,1,2,7,6,5,4,3]]
+
+

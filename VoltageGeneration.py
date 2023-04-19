@@ -617,7 +617,17 @@ class VoltageGeneration(object):
 
 
     # convert coeffs
-    def target_coeff_conversion(self, R, tcons):
+    def target_coeff_conversion(self, R, cons):
+        tcons = []
+        for conset in cons:
+            # NOTE: Some older notebooks could throw an error here; make sure that
+            #  self.default_constraints is a list of tuples and not a list of lists
+            tcons += [sorted(dict(conset).items(),
+                key=lambda x: int(self.encode_string(x[0])))]
+            #tcons += [sorted(dict(conset).items(),
+            #    key=lambda x: int(self.encode_string(x[0])))]
+        C = self.generateCMatrix(R, cons=tcons)
+        
         # Converts the target coefficient constraints in cons, which can include
         #   multiple points, into the vector y
         target_coeffs = np.zeros(1)
@@ -644,7 +654,7 @@ class VoltageGeneration(object):
             target_coeffs = np.vstack((target_coeffs, target_vec))
             order_coeffs = np.vstack((order_coeffs, order_vec))
         target_coeffs = target_coeffs[1::]
-        return(target_coeffs)
+        return(target_coeffs, order_coeffs)
 
 
 
@@ -715,51 +725,8 @@ class VoltageGeneration(object):
         # Ensures that BOTH the default coefficients and the supplied coefficients
         #   are used in the generating of the C matrix; also sorts the coefficients
         #   so they're in the correct, ascending order
-        tcons = []
-        for conset in cons:
-            # NOTE: Some older notebooks could throw an error here; make sure that
-            #  self.default_constraints is a list of tuples and not a list of lists
-            tcons += [sorted(dict(self.default_constraints + conset).items(),
-                key=lambda x: int(self.encode_string(x[0])))]
-            #tcons += [sorted(dict(conset).items(),
-            #    key=lambda x: int(self.encode_string(x[0])))]
-
-        C = self.generateCMatrix(R, cons=tcons)
-
-        # not implemented; intended for doing fits including the pseudopotential
-        # pseudoFit = np.zeros(1)
-
-        # Converts the target coefficient constraints in cons, which can include
-        #   multiple points, into the vector y
-        target_coeffs = np.zeros(1)
-        order_coeffs = np.zeros(1)
-
-        for i in range(np.shape(R)[0]):
-            target_cons = {}
-            # Populate the vector with the constraints
-            for (k, v) in tcons[i]:
-                target_cons[k] = v
-
-            # Masks the constraint vector to only hold the desired coefficients,
-            #   instead of all of the coefficients
-            mask_vec = np.zeros((len(self.fit_functions.keys()), 1), dtype=bool)
-            target_vec = np.zeros((len(self.fit_functions.keys()), 1))
-            order_vec = np.zeros((len(self.fit_functions.keys()), 1), dtype=int)
-
-            for k in target_cons.keys():
-                # canonical integer associated with the constraint
-                # (e.g. 'xx' might be the 4th constraint)
-                constraint_index = self.function_map[k]
-                target_vec[constraint_index] = target_cons[k]
-                mask_vec[constraint_index] = True
-                order_vec[constraint_index] = 0 if k == 'const' else len(k)
-
-            target_vec = np.reshape(target_vec[mask_vec], (-1, 1))
-            order_vec = np.reshape(order_vec[mask_vec], (-1, 1))
-            target_coeffs = np.vstack((target_coeffs, target_vec))
-            order_coeffs = np.vstack((order_coeffs, order_vec))
-
-        target_coeffs = target_coeffs[1::]
+        dcons = [[self.default_constraints + conset] for conset in cons]
+        target_coeffs, order_coeffs = self.target_coeff_conversion(R, dcons)
 
         # we normalize coefficients based on the order of their monomial
         # quadratic gets multiplied by d^2, quartic by d^4, etc.
