@@ -38,6 +38,7 @@ default_constraints = []#('x', 100), ('y', 0), ('z', 0)]
 
 grouping_offset = [[1,2,3],[4,5],[6,7,8,9],[10],[11],[12,13,14,15],[16,17],[18,19,20]]
 grouping_standard = [[1,2,3,4],[5],[6,7,8,9],[10],[11],[12,13,14,15],[16],[17,18,19,20]]
+grouping_expanded = [[1,2,3],[4],[5],[6],[7,8,9],[10],[11],[12,13,14],[15],[16],[17],[18,19,20]]
 grouping_doublewell = [[1],[2],[3],[4,5],[6],[7],[8,9],[10],[11],[12,13],[14],[15],[16,17],[18],[19],[20]]
 
 grouping_fourbear4well = [[i] for i in range(1,52) if i not in [13,39,48,50]] # All separate, exclude joined wirebonds and ground plane and RF
@@ -102,6 +103,18 @@ def genshims(pos,dir,zone,cs = ['x','y','z']):
     tcs, _ = vg.target_coeff_conversion(R, constraints)
     shim_voltages = np.linalg.lstsq(Cmat, tcs)
     return shim_voltages[0]
+
+def genarbshim(term,val=1e-5,constrainTerms=['x','y','z','xx','yy','zz','xy','yz','xz']):
+    if term in constrainTerms:
+        constrainTerms.remove(term)
+    constraints = [(c,0) for c in constrainTerms]
+    constraints += [(term,val)]
+    constraints = vg.sortCons([constraints])
+    Cmat = vg.generateCMatrix(R,constraints)
+    tcs, _ = vg.target_coeff_conversion(R, constraints)
+    shim_voltages = np.linalg.lstsq(Cmat, tcs)
+    return shim_voltages[0]
+
 
 def simpleSolve(pos,constraints):
     Cmat = vg.generateCMatrix(pos,constraints)

@@ -8,9 +8,6 @@ D. Reens
 
 Generated voltages for trapping between two fingers. 
 
-
-
-
 '''
 
 import time
@@ -171,6 +168,36 @@ def printAllShims():
     print(out)
 
 #printAllShims()
+
+def get2MCstandard(type,zone):
+    if type=='main':
+        vv = [4.135, -23.594, 4.135,  3.137, -24.681,  3.137, -0.666, -1.693]
+    elif type=='xshim':
+        vv = [0.252,   0.279, 0.252, -0.252,  -0.279, -0.252, -0.072,  0.072]
+    elif type=='yshim':
+        vv = [0.1, 0.0, -0.1, 0.1, 0.0, -0.1, 0.0, 0.0]
+    elif type=='zshim':
+        vv = [0.118,   0.126, 0.118,  0.118,  0.126,  0.118,  0.016,  0.016]
+    else:
+        print('unrecognized type')
+        vv = [0]*8
+    if zone==1:
+        map = [1,1,1,2,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,8,7,9,9,9,9,9,9,9,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,5,4,4,9,4,4,9,9,9,9,9,9,9]
+    elif zone==2:
+        map = [1,1,1,1,1,1,1,1,2,3,3,3,3,3,3,3,3,3,3,3,3,3,3,8,7,9,9,9,9,9,9,9,6,6,6,6,6,6,6,6,6,6,6,6,6,6,5,4,4,4,4,4,4,4,9,4,4,9,9,9,9,9,9,9]
+    elif zone==3:
+        map = [1,1,1,1,1,1,1,1,1,1,1,1,1,1,2,3,3,3,3,3,3,3,3,8,7,9,9,9,9,9,9,9,6,6,6,6,6,6,6,6,5,4,4,4,4,4,4,4,4,4,4,4,4,4,9,4,4,9,9,9,9,9,9,9]
+    else:
+        map = [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,2,3,3,3,8,7,9,9,9,9,9,9,9,6,6,6,5,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,9,4,4,9,9,9,9,9,9,9]
+        if not zone==4:
+            print('only four zones supported')
+    goodspots = [i[0] for i in vg.electrode_grouping]
+    goodspots = [i for i in goodspots if i<26] + [i+7 for i in goodspots if i>25]
+    reducedmap = [map[i-1] for i in goodspots]
+    loadmap = [vv[m-1] for m in reducedmap]
+    return loadmap
+    
+
 
 
 

@@ -615,17 +615,18 @@ class VoltageGeneration(object):
         #print(C[1::])
         return C[1::]
 
-
-    # convert coeffs
-    def target_coeff_conversion(self, R, cons):
+    def sortCons(self, cons):
         tcons = []
         for conset in cons:
             # NOTE: Some older notebooks could throw an error here; make sure that
             #  self.default_constraints is a list of tuples and not a list of lists
             tcons += [sorted(dict(conset).items(),
                 key=lambda x: int(self.encode_string(x[0])))]
-            #tcons += [sorted(dict(conset).items(),
-            #    key=lambda x: int(self.encode_string(x[0])))]
+        return tcons
+
+    # convert coeffs
+    def target_coeff_conversion(self, R, cons):
+        tcons = self.sortCons(cons)
         C = self.generateCMatrix(R, cons=tcons)
         
         # Converts the target coefficient constraints in cons, which can include
