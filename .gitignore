@@ -1,4 +1,6 @@
 .DS_STORE
+# More stuff
+*.onetoc2
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
