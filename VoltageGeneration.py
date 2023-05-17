@@ -141,8 +141,9 @@ def import_unit_potentials(
     interpolators_dict = {}
 
     for fname in files:
-        grid_file_name_regex = r'^{}_(\d+)\.txt$'.format(name)
-        regex_match = re.match(grid_file_name_regex, fname)
+        grid_file_name_regex  = r'^{}_(\d+)\.txt$'.format(name)
+        grid_file_name_regex2 = r'^{}-(\d+)\.txt$'.format(name)
+        regex_match = re.match(grid_file_name_regex, fname) or re.match(grid_file_name_regex2, fname)
 
         # not a grid file
         if regex_match is None:
@@ -174,7 +175,6 @@ def import_unit_potentials(
                     [grid_file_data[:, 0:3], pseudopot.reshape(-1, 1)],
                     axis=1
                 )
-
             if not spaces_known:
                 spaces, dimensions = get_spaces(grid_file_data)
                 spaces_known = True
