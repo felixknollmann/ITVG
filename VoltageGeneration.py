@@ -21,7 +21,6 @@ ELEM_CHARGE = 1.602e-19  # in coulombs
 amu = 1.66e-27  # in kg
 EPSILON = 1e-15
 
-
 def get_spaces(lattice_data):
     """
     Given `lattice_data` an array of shape (N, M)
@@ -223,10 +222,10 @@ def rotate_coeffs(theta, aa, ab, bb):
 
 # Used as a default value for default constraints when generating fits
 #   so that not all low-order coefficients must be specified every time
-default_constraints = [
+default_constraints = [[
     ('x', 0), ('y', 0), ('z', 0),
     ("xx", 0), ("xy", 0), ("xz", 0), ("yy", 0), ("yz", 0), ("zz", 0)
-]
+]]
 
 
 class VoltageGeneration(object):
@@ -278,7 +277,6 @@ class VoltageGeneration(object):
         verbose : boolean
             whether to print information during grid file loading
         """
-
         if len(rf_electrodes) == 0:
             raise ValueError("Need at least one rf electrode!")
         elif len(rf_electrodes) > 1:
@@ -621,7 +619,7 @@ class VoltageGeneration(object):
     # Better documentation/reasoning for the weighting of higher-order coefficients
     def findControlVoltages(
             self, R, cons=default_constraints, bnds=(-np.inf, np.inf),
-            tol=1E-15, pseudoCorrection=False, dv_weight=0, max_dv=1E6,
+            tol=1E-10, pseudoCorrection=False, dv_weight=0, max_dv=1E6,
             independent=True, fixed_voltages = [], normvec=None, epss=1e-4,
             guess=[],
     ):
@@ -648,7 +646,7 @@ class VoltageGeneration(object):
             ???
         independent : boolean
             when true, do not use the previous voltage solution in the constraints
-        independent : list of tuples
+        fixed_voltages : list of tuples
             each tuple contains the (index, voltage) for a constrained electrode
         guess : initial guess for the voltages
 
@@ -657,7 +655,7 @@ class VoltageGeneration(object):
         ret_val.x : ndarray
             Voltage arrray found using least squares optimization.
         """
-
+        print("cons", cons)
         # Prepare the specified fixed voltaes for insertion into the voltage array
         #  during optimization
         fixed_voltages.sort(key=lambda cond: cond[0])
@@ -735,9 +733,7 @@ class VoltageGeneration(object):
         # dimensionally correct.
         normalization_vec = np.power(self.trap_length_scale, order_coeffs[1::])
 
-        #print(order_coeffs[1::])
-        #print(normalization_vec[-1]*10)
-
+        print("Target Coeffs", target_coeffs.size)
         if normvec is not None:
             normalization_vec *= normvec
             
@@ -745,6 +741,7 @@ class VoltageGeneration(object):
             voltages = np.insert(voltages, fixed_voltage_indices, fixed_voltage_values)
             voltages = voltages.reshape(len(voltages), -1)
             realized = C.dot(voltages)
+
             sq_diff = la.norm(
                 (realized.reshape(-1)-target_coeffs.reshape(-1))*normalization_vec.reshape(-1)
             )
@@ -770,7 +767,7 @@ class VoltageGeneration(object):
             #x0=np.zeros((len(self.electrode_grouping, ))),
             tol=tol,
             constraints=cdict,
-            options={'maxiter':20000, 'eps':epss},
+            options={'maxiter':2000, 'eps':epss},
             bounds=boundss,
         )
 
@@ -786,6 +783,10 @@ class VoltageGeneration(object):
         realized_coeffs = C.dot(output_voltages)
         print('Target, Realized Coeffs:\n', np.array([target_coeffs.flatten(), realized_coeffs]).T)
         print('Final cost value: ', ret_val.fun, '\n')
+
+        
+
+
         return output_voltages
 
     # TODO clean up this function
@@ -898,32 +899,12 @@ class VoltageGeneration(object):
 
         return potentials
 
-    # Given a point R to expand around and an electrode configuration
-    #   el_pots, computes the potential at all points according to the
-    #   fit to the potential data
-    def computePotentialFit(self, R, points, el_pots):
-        raise DeprecationWarning('Use reimplementation `compute_potential_fit`'
-                                 'instead')
-
-        R = np.array(R)
-        pot_out = np.zeros((len(points), ))
-        for el, Vapp in el_pots:
-            c = self.get_electrode_coefficients([el], R.reshape(3, -1).T)
-            Fmtrx = np.array(self.evalFvec((points-R).T))
-            print(Fmtrx.T)
-
-            pot_out += Fmtrx.T.dot(c)*Vapp
-            print(el, Fmtrx.T.dot(c)*Vapp)
-
-        return pot_out
-
     def compute_total_potential_axes(self, R, config, printing=True):
         """
         Given point R and a DC electrode configuration, compute the
         total potential (i.e. DC and pseudopotential) and use this to
         determine the potential minimum, principal axes, and trap
         frequencies for each axis.
-
         Parameters
         ----------
         R : ?
@@ -941,35 +922,37 @@ class VoltageGeneration(object):
         if printing:
             print("coeffs with the RF:", coeffs)
 
-#         xx = coeffs[self.function_map['xx']]
-#         xy = coeffs[self.function_map['xy']]
-#         xz = coeffs[self.function_map['xz']]
-#         yy = coeffs[self.function_map['yy']]
-#         yz = coeffs[self.function_map['yz']]
-#         zz = coeffs[self.function_map['zz']]
+        xx = coeffs[self.function_map['xx']]
+        xy = coeffs[self.function_map['xy']]
+        xz = coeffs[self.function_map['xz']]
+        yy = coeffs[self.function_map['yy']]
+        yz = coeffs[self.function_map['yz']]
+        zz = coeffs[self.function_map['zz']]
 
-#         hessian = np.array([
-#             [xx, .5*xy, .5*xz],
-#             [.5*xy, yy, .5*yz],
-#             [.5*xz, .5*yz, zz]
-#         ])
+        hessian = np.array([
+            [xx, .5*xy, .5*xz],
+            [.5*xy, yy, .5*yz],
+            [.5*xz, .5*yz, zz]
+        ])
 
-#         eigvals, v = scipy.linalg.eigh(hessian)
-#         eigvecs = v.T
-#         sec_freqs = np.sqrt(2*eigvals*ELEM_CHARGE/(self.m*self.scale**2))/(2*np.pi)
+        eigvals, v = scipy.linalg.eigh(hessian)
+        eigvecs = v.T
+        sec_freqs = np.sqrt(2*eigvals*ELEM_CHARGE/(self.m*self.scale**2))/(2*np.pi)
 
-#         if printing:
-#             # print("Hessian:")
-#             # print(hessian)
+        if printing:
+            # print("Hessian:")
+            # print(hessian)
 
-#             print("Frequencies in Hz:", sec_freqs)
-#             # print("Corresponding axes (as row vectors):\n", eigvecs)
-#             print("Tilt of each eigenvector relative to +x in x-z plane:\n", \
-#               (np.arctan(eigvecs[:, 2]/eigvecs[:, 0])*180/np.pi))
+            print("Frequencies in Hz:", sec_freqs)
+            # print("Corresponding axes (as row vectors):\n", eigvecs)
+            print("Tilt of each eigenvector relative to +x in x-z plane:\n", \
+              (np.arctan(eigvecs[:, 2]/eigvecs[:, 0])*180/np.pi))
+            print("Each eigenvector in spherical coordinates (theta, phi):\n", \
+              (np.arccos(eigvecs[:, 2])*180/np.pi),\
+                 np.arctan(eigvecs[:, 1]/eigvecs[:, 0])*180/np.pi)
 
-#         return hessian, sec_freqs, eigvecs
+        # return hessian, sec_freqs, eigvecs
         return coeffs
-
     def tilt_with_pseudo(self, R, theta_target, uu, delta=3):
         """
         Find dc potential constraints that produce a combined dc+rf
@@ -1103,3 +1086,4 @@ class VoltageGeneration(object):
     # Used to sort fitting functions
     def encode_string(self, s):
         return s.replace('x', '1').replace('y', '2').replace('z', '3').replace('const', '0')
+    
