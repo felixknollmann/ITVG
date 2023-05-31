@@ -2,8 +2,8 @@ import time
 import matplotlib.pyplot as plt
 import numpy as np
 import math
-from VoltageGeneration import *
-from test_data import *
+from test_data import cases
+from VoltageGeneration import import_unit_potentials, generate_fit_functions, findControlVoltages, amu
 
 grid_path = r'C:\Users\Agustin Valdes\Desktop\UROP\Quanta\Shuttling\ITVG\AngleTrap'
 grid_name = "AngleTrap_Skinny_Subsample_Full_Potential"
@@ -20,13 +20,8 @@ fit_ranges = [5e-6, 10e-6, 5e-6]
 rf_axis = 'y'
 
 start_time = time.time()
-
-if len(rf_electrodes) == 0:
-        raise ValueError("Need at least one rf electrode!")
-elif len(rf_electrodes) > 1:
-    raise NotImplementedError("Only one rf electrode supported!")
-
 rf_electrodes = tuple(rf_electrodes)
+
 v_rf = v_rf[0]
 trap_length_scale = 5e-6 / scale
 
@@ -38,16 +33,8 @@ xs, ys, zs = spaces
 
 fit_ranges = np.array(fit_ranges) / scale
 
-if rf_axis not in ['x', 'y', 'z']:
-    raise ValueError('rf axis not x, y, or z')
-if rf_axis != 'y':
-    raise NotImplementedError('support for non-y axes not yet built')
+fit_functions = generate_fit_functions(order=order)
 
-default_constraints = f_cons
-if custom_fit is None:
-    fit_functions = generate_fit_functions(order=order)
-else:
-    fit_functions = createCustomFit(custom_fit, f_cons)
 fit_functions['const'] = lambda R: 1  # DC offset
 
 # TODO: rename or otherwise make clearer
@@ -57,6 +44,7 @@ evalFvec = lambda Rin: [Fs(Rin)*np.ones(np.shape(Rin)[1]) for Fs in Fvec]
 coeff_cache = {}
 prev_voltages = None
 
+print("Imported grid files in {:.2f} s".format(time.time() - start_time))
 
 electrode_ordering = [
     "S6", "S7", "S8", "S9", "S10", "S11", "S12", "S13", "S14",
@@ -77,12 +65,11 @@ xzcons = math.tan(2*T)*(xxcons + zzcons)/2
 constraints = [('x', 0), ('y', 0), ('z', 0), ('xy', 0), ('xz', xzcons), ('yy', yycons), ('yz', 0)]
 
 i = 1
-for case in cases:     
+for case in cases:
      out = findControlVoltages([case['R']], electrode_grouping, fit_functions, function_map, coeff_cache,
                                     spaces, fit_ranges, unit_potentials, Fvec, mass = 40*amu, cons=[constraints])
      if out == case['result']:
-        print(f'Case {i} passed.')
+        print(f"Case {i} passed; R = {case['R']}")
      else:
         print(f"Case {i} failed. Produced {out}, not {case['result']}")
      i+=1
-     

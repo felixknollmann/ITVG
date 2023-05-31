@@ -7,17 +7,16 @@ import functools
 import itertools
 import os
 import re
-import time
 
 import numpy as np
 import numpy.linalg as la
-import scipy
 from scipy.interpolate import RegularGridInterpolator
 import scipy.optimize as sciopt
 
+from functools import lru_cache as cache
+
 
 ELEM_CHARGE = 1.602e-19  # in coulombs
-amu = 1.66053904e-27  # in kg
 EPSILON = 1e-15
 
 # Used as a default value for default constraints when generating fits
@@ -221,7 +220,6 @@ def rotate_coeffs(theta, aa, ab, bb):
     bbnew = bb*cos(theta)**2 + aa*sin(theta)**2 - 0.5*ab*sin(2*theta)
 
     return [aanew, abnew, bbnew]
-
 def is_coord_in_bounds(position, spaces):
     """
     Check whether the given coordinate is within the buonds
@@ -277,14 +275,6 @@ def evaluate_f_vector(positions, Fvec):
 
     return f_tensor
 
-def set_electrode_grouping(electrode_grouping):
-    """
-    Allows the electrode grouping to be changed,
-    so that we don't need to reload grid files
-    if we want to change electrode grouping.
-    """
-    electrode_grouping = electrode_grouping
-    prev_voltages = None
 
 def compute_potential(points, electrode_voltages, unit_potentials):
     """
@@ -406,8 +396,6 @@ def find_total_minimum_discrete(voltages, rf_electrodes, xs, ys, zs):
         elconfig.append([electrode_num+1, voltage])
 
     pots = compute_potential(allPts, elconfig)
-    print(pots)
-
 
     minloc = np.argmin(pots)
 
@@ -418,6 +406,7 @@ def find_total_minimum_discrete(voltages, rf_electrodes, xs, ys, zs):
 # rename to `get_electrode_group_coefficients`?
 # or make it return a matrix, shape (n_electrodes, len_fvec)
 def get_electrode_coefficients(electrodes, R, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec):
+
     """
     Given a list of electrodes, find the Taylor coefficients of the
     resulting potential in a neighborhood of a specified point R
@@ -443,6 +432,8 @@ def get_electrode_coefficients(electrodes, R, coeff_cache, spaces, fit_ranges, u
     ValueError
         If the given coordinate is not in bounds.
     """
+
+    spaces = [np.array(x) for x in spaces]
     r = np.array(R).reshape(-1, 3)
     assert r.shape == (1, 3)
 
@@ -457,6 +448,7 @@ def get_electrode_coefficients(electrodes, R, coeff_cache, spaces, fit_ranges, u
 
     coords_array = []
     for space, r_coord, fit_range in zip(spaces, r[0], fit_ranges):
+
         in_range_mask = abs(space - r_coord) <= fit_range
         coords_array.append(space[in_range_mask])
     xpts, ypts, zpts = coords_array
@@ -522,9 +514,10 @@ def generateCMatrix(R, electrode_grouping, function_map, coeff_cache, spaces, fi
 # Add/refine a constraint which mimizes the total size of the voltage vector
 # Better documentation/reasoning for the weighting of higher-order coefficients
 
+@cache
 def findControlVoltages(
-        R,electrode_grouping, fit_functions, function_map, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec, mass,
-        cons=default_constraints, delta = 0, prnt = False, independent=True, fixed_voltages = [], guess=[]):
+        R, electrode_grouping, spaces, fit_ranges, unit_potentials,
+        cons=default_constraints, fixed_voltages = []):
     
     """
     Given an expansion points and a set of target coefficients, solves the least-
@@ -560,30 +553,26 @@ def findControlVoltages(
     """
     # Prepare the specified fixed voltaes for insertion into the voltage array
     #  during optimization
+   
+    coeff_cache = {}
+
+    fit_functions = generate_fit_functions()
+    Fvec = tuple([fit_functions[k] for k in fit_functions.keys()])
+
+    function_map = {k: ind for (ind, k) in enumerate(fit_functions.keys())}
+
     fixed_voltages.sort(key=lambda cond: cond[0])
 
     fixed_voltage_indices = [cond[0] for cond in fixed_voltages]
-    fixed_voltage_values = [cond[1] for cond in fixed_voltages]
 
     for i in range(len(fixed_voltage_indices)):
         fixed_voltage_indices[i] -= i
 
-    # JUPDATE: Is there a safer way to handle cases like when you switch which electrodes are constrained between fits?
-    if (independent
-            or prev_voltages is None
-            or len(prev_voltages) != len(electrode_grouping, ) - len(fixed_voltages)):
-        prev_voltages = np.zeros((len(electrode_grouping, ) - len(fixed_voltages)))
-
-    if len(guess) != 0:
-        prev_voltages = np.array(guess)
 
     # Sort constraints
-    max_der = max([len(tups[0]) for tups in cons])
 
+    C = generateCMatrix(R, electrode_grouping, function_map, coeff_cache, spaces, fit_ranges, cons, unit_potentials, Fvec)
 
-    C = generateCMatrix(R, electrode_grouping, function_map, coeff_cache, spaces, fit_ranges, sort_constraints(cons, max_der), unit_potentials, Fvec)
-    # not implemented; intended for doing fits including the pseudopotential
-    # pseudoFit = np.zeros(1)
 
     # Converts the target coefficient constraints in cons, which can include
     #   multiple points, into the vector y
@@ -617,43 +606,16 @@ def findControlVoltages(
 
     target_coeffs = target_coeffs[1::]
 
-    for i in range(len(target_coeffs)):
-        target_coeffs[i][0] += delta
 
-    ls_voltages = np.linalg.lstsq(C, target_coeffs)[0]
+    ls_voltages = np.linalg.lstsq(C, target_coeffs, rcond = None)[0]
     ls_coeffs = np.array([i[0] for i in C.dot(ls_voltages)])
 
-
-    um2, diff_dict = (1e-6)**2, {}
-
-    def get_stats(r_coeffs):
-        i = 0
-
-        for direc, coeff in cons[0]:
-            diff = coeff - r_coeffs[i]
-
-            diff_dict[direc] = diff
-            
-            if prnt:
-                print(f'{direc}: {coeff} vs. {r_coeffs[i]}; Diff = {diff}')
-                if direc in ['xx', 'yy', 'zz']:
-                    actl_freq = 1/(2*np.pi)*np.sqrt((2*abs(coeff))/(mass*(um2/ELEM_CHARGE)))            
-                    realized_freq =  1/(2*np.pi)*np.sqrt((2*abs(r_coeffs)[i])/(mass*(um2/ELEM_CHARGE)))
-                    print(f'    Abs Freq Diff: {int(abs(actl_freq - realized_freq))} Hz')
-                    
-                if direc in ['x', 'y', 'z']:
-                    print(f'    Abs Diff: {(coeff - r_coeffs[i])*1e6} V/m')
-            i +=1
-    
-    get_stats(ls_coeffs)
-
-    return ([i[0] for i in ls_voltages],diff_dict) 
+    return ([i[0] for i in ls_voltages], ls_coeffs) 
 
 ########################################
 
 
     
-# TODO clean up this function
 # Given a list of electrodes tied together and voltages to apply,
 #   sampled over pts_side^3 points uniformly through the cube to fit functions.
 def getCoefficientsForElVoltage(configuration, R, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec):
@@ -915,6 +877,9 @@ def generate_fit_functions(order=4):
                     identifier += "z"
             # Sets that value to be the product of the individual components
             dictout[identifier] = functools.reduce(lambda a, b: lambda r: a(r) * b(r), f)
+    
+    dictout['const'] = lambda R: 1
+    
     return dictout
 
 # Used to sort fitting functions

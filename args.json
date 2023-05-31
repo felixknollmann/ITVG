@@ -1,0 +1,14 @@
+
+{
+    "path": r'C:\Users\Agustin Valdes\Desktop\UROP\Quanta\Shuttling\ITVG\AngleTrap',
+    "name": "AngleTrap_Skinny_Subsample_Full_Potential",
+    "electrode_ordering": ["S6", "S7", "S8", "S9", "S10", "S11", "S12", "S13", "S14", "S24", "S25", "N6", "N7", "N8", "N9", "N10", "N11", "N12", "N13", "N14"],
+    "rf_electrodes": (21,),
+    "m": 40,
+    "v_rf": 0,
+    "scale": 1e-6,
+    "rf_axis": "y",
+    "rf_omega": 2*np.pi*46e6,
+
+}
+
