@@ -8,7 +8,7 @@ amu = 1.66053904e-27  # in kg
 EPSILON = 1e-15
 
 class electric_boogaloo():
-    def __init__(self, path, name, electrode_ordering, 
+    def __init__(self, path, name, electrode_ordering,
                  rf_electrodes, m, v_rf, scale, rf_axis, rf_omega):
         self.grid_path = path
         self.grid_name = name
@@ -16,7 +16,7 @@ class electric_boogaloo():
         self.electrode_grouping = tuple([(x,) for x in range(1, 21)])
         self.electrode_ordering = electrode_ordering
         self.rf_electrodes = tuple(rf_electrodes)
-        self.m = m
+        self.m = m *amu
         self.v_rf = v_rf
         self.scale = scale
         self.rf_axis, self.rf_omega = rf_axis, rf_omega
@@ -91,6 +91,8 @@ class electric_boogaloo():
 
 
 
+
+#Manual test, next need to extract from yml/json file
 VGen = electric_boogaloo(
     r'C:\Users\Agustin Valdes\Desktop\UROP\Quanta\Shuttling\ITVG\AngleTrap',
     "AngleTrap_Skinny_Subsample_Full_Potential",
@@ -100,7 +102,7 @@ VGen = electric_boogaloo(
         "N6", "N7", "N8", "N9", "N10", "N11", "N12", "N13", "N14",
     ],
     (21,),
-    40 * amu,
+    40,
     0,
     1e-6,
     'y',
