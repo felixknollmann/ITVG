@@ -3,13 +3,14 @@ import numpy as np
 import math
 from test_data import cases
 
-from VoltageGeneration import import_unit_potentials, findControlVoltages, parse_out, sort_constraints, amu
+from VoltageGeneration import import_unit_potentials, findControlVoltages, parse_out, sort_constraints
 
 # set once ##########
 grid_path = r'C:\Users\Agustin Valdes\Desktop\UROP\Quanta\Shuttling\ITVG\AngleTrap'
 grid_name = "AngleTrap_Skinny_Subsample_Full_Potential"
 electrode_grouping = tuple([(x,) for x in range(1, 21)])
 rf_electrodes = tuple([21])
+amu = 1.66053904e-27  # in kg
 m = 40* amu
 v_rf = 0
 scale = 1e-6

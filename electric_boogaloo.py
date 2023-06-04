@@ -1,25 +1,34 @@
 import time
 import numpy as np
+import json
+
 from math import tan as tan
 from VoltageGeneration import import_unit_potentials, findControlVoltages, parse_out, sort_constraints
+from test_data import cases
+
+args_path = "C:\\Users\\Agustin Valdes\\Desktop\\UROP\\Quanta\\Shuttling\\ITVG\\args.json"
 
 ELEM_CHARGE = 1.602e-19  # in coulombs
 amu = 1.66053904e-27  # in kg
 EPSILON = 1e-15
 
 class electric_boogaloo():
-    def __init__(self, path, name, electrode_ordering,
-                 rf_electrodes, m, v_rf, scale, rf_axis, rf_omega):
-        self.grid_path = path
-        self.grid_name = name
+
+    def __init__(self):
+
+        #Parse arguments from the json file
+        args = json.load(open(args_path))
+
+        self.grid_path, self.grid_name = args['path'], args['name']
 
         self.electrode_grouping = tuple([(x,) for x in range(1, 21)])
-        self.electrode_ordering = electrode_ordering
-        self.rf_electrodes = tuple(rf_electrodes)
-        self.m = m *amu
-        self.v_rf = v_rf
-        self.scale = scale
-        self.rf_axis, self.rf_omega = rf_axis, rf_omega
+        self.electrode_ordering = args['electrode_ordering']
+        self.rf_electrodes = eval(args['rf_electrodes'])
+        self.m = args['m'] *amu
+        self.v_rf = args['v_rf']
+        self.scale = args['scale']
+
+        self.rf_axis, self.rf_omega = args['rf_axis'], eval(args['rf_omega'])
 
         self.fit_ranges = tuple(x/self.scale for x in [5e-6, 10e-6, 5e-6])
         self.trap_length_scale = 5e-6 / self.scale
@@ -40,13 +49,12 @@ class electric_boogaloo():
 
         self.spaces = tuple([tuple(array) for array in spaces])
 
-        self.latest_voltages, self.latest_ls_coeffs = [], {}
         self.constraints = None
 
-        print("Imported grid files in {:.2f} s".format(time.time() - import_start_time))
+        print("Done in {:.2f} s".format(time.time() - import_start_time))
 
 
-    def getVoltages(self, R, trap_freq, shims, T):
+    def getVoltages(self, R, trap_freq, shims, T, readout = True):
 
         yycons = 0.5 * self.m * (2 * np.pi * trap_freq)**2 * (1e-6)**2 / 1.602e-19
         xxcons, zzcons = -4 * yycons, 3 * yycons
@@ -54,26 +62,28 @@ class electric_boogaloo():
         xzcons = tan(2*np.radians(T))*(xxcons + zzcons)/2 
 
 
-        #Need faster way to sort
-        constraints = tuple([('x', shims[0]), ('y', shims[1]), ('z', shims[2]), ('xy', 0), ('xz', xzcons), ('yy', yycons), ('yz', 0)])
+        #Need faster way to sort constraints - actually that isn't the issue
+        constraints = [('x', shims[0]), ('y', shims[1]), ('z', shims[2]), ('xy', 0), ('xz', xzcons), ('yy', yycons), ('yz', 0)]
+        
+
         self.constraints = tuple(sort_constraints(constraints, max([len(tups[0]) for tups in constraints])))
+        voltages, ls_coeffs = findControlVoltages((R,), self.electrode_grouping, self.spaces, self.fit_ranges, self.unit_potentials, cons=(self.constraints,))
+        if readout:
+            self.readOut(voltages, ls_coeffs)
+            
+        return voltages
 
-
-        self.latest_voltages, self.latest_ls_coeffs = findControlVoltages((R,), self.electrode_grouping, self.spaces, self.fit_ranges, self.unit_potentials, cons=tuple([constraints]))
-
-        return self.latest_voltages
-
-
-    def readOut(self):
+    def readOut(self, voltages, ls_coeffs):
         um2, diff_dict = (1e-6)**2, {}
         def get_stats(r_coeffs):
             i = 0
-            print(self.constraints)
+            print(f'\nParsed constraints:\n {self.constraints}\n')
+            print("Target v Realized Coefficients:")
             for direc, coeff in self.constraints:
                 diff = coeff - r_coeffs[i]
 
                 diff_dict[direc] = diff
-                
+
 
                 print(f'{direc}: {coeff} vs. {r_coeffs[i]}; Diff = {diff}')
                 if direc in ['xx', 'yy', 'zz']:
@@ -85,31 +95,27 @@ class electric_boogaloo():
                     print(f'    Abs Diff: {(coeff - r_coeffs[i])*1e6} V/m')
                 i +=1
         
-        get_stats(self.latest_ls_coeffs)
+        get_stats(ls_coeffs)
 
-        print(parse_out(self.latest_voltages, self.electrode_ordering))
+        print("\nElectrode Voltages:\n", parse_out(voltages, self.electrode_ordering))
 
+    def validate(self, print_params = False):
 
+        if print_params:
+            print(f'Tests run with the following paramters:\n{json.load(open(args_path))}')
 
+        passed = 0
+        for case in cases:
 
-#Manual test, next need to extract from yml/json file
-VGen = electric_boogaloo(
-    r'C:\Users\Agustin Valdes\Desktop\UROP\Quanta\Shuttling\ITVG\AngleTrap',
-    "AngleTrap_Skinny_Subsample_Full_Potential",
-    [
-        "S6", "S7", "S8", "S9", "S10", "S11", "S12", "S13", "S14",
-        "S24", "S25",
-        "N6", "N7", "N8", "N9", "N10", "N11", "N12", "N13", "N14",
-    ],
-    (21,),
-    40,
-    0,
-    1e-6,
-    'y',
-    2*np.pi*46e6
-    )
+            t = time.time()
+            out = self.getVoltages(case['R'], 2e6, (0,0,0), 15, readout = False)
+            t = time.time() - t
+            if out == case['result'][0]:
+                passed +=1
+                print(f"Case at R = {case['R']} passed in {round(t,2)}s.", end = " ")
+            else:
+                print(f"Case at R = {case['R']} failed.\nProduced {out}, not {case['result']}")
+            print(f'{passed}/{len(cases)}')
 
-voltages = VGen.getVoltages((0,0,50), 2e6, (0,0,0), 15)
-VGen.readOut()
 
 

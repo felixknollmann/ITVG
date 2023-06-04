@@ -7,6 +7,7 @@ import functools
 import itertools
 import os
 import re
+import time
 
 import numpy as np
 import numpy.linalg as la
@@ -142,7 +143,7 @@ def import_unit_potentials(
     os.chdir(cwd)
 
     interpolators_dict = {}
-
+    print("Importing electrodes...", end = "")
     for fname in files:
         grid_file_name_regex = r'^{}_(\d+)\.txt$'.format(name)
         regex_match = re.match(grid_file_name_regex, fname)
@@ -156,7 +157,8 @@ def import_unit_potentials(
 
         electrode_num = int(regex_match.group(1))
         if verbose:
-            print('Importing electrode {}'.format(electrode_num))
+            
+            print(electrode_num, end = " ")
 
         full_path = os.path.join(path, fname)
         with open(full_path, 'r') as f:
@@ -185,9 +187,6 @@ def import_unit_potentials(
             interp_data = potential_arr[:, 3].reshape(dimensions, order='F')
             interpolator = RegularGridInterpolator(spaces, interp_data)
             interpolators_dict[electrode_num] = interpolator
-
-    if verbose:
-        print('Potentials imported')
 
     return interpolators_dict, spaces
 
@@ -261,17 +260,13 @@ def evaluate_f_vector(positions, Fvec):
         to each 3D coordinate.
     """
     positions_arr = np.array(positions)
-
     # positions as a list of 3D coordinates
     positions_matrix = positions_arr.reshape(-1, 3)
-
-    f_matrix = np.array([
-        [fit_func(position) for fit_func in Fvec]
-        for position in positions_matrix
-    ])
+    
+    f_matrix = [[fn(pos) for fn in Fvec] for pos in positions_matrix]
 
     num_fs = len(Fvec)
-    f_tensor = f_matrix.reshape(positions_arr.shape[:-1] + (num_fs,))
+    f_tensor = np.array(f_matrix).reshape(positions_arr.shape[:-1] + (num_fs,))
 
     return f_tensor
 
@@ -321,7 +316,7 @@ def compute_fitted_potential(points, R, coeffs):
         given by Fvec
 
     Returns
-    -------
+    ------- 
     fitted_potentials : ndarray, shape (N,)
         Value of the fitted potential function at the N points.
     """
@@ -331,8 +326,8 @@ def compute_fitted_potential(points, R, coeffs):
 # TODO clean up this function
 # Given a point to perform the expansion around, compute the minimum
 #   of the pseudopotential
-def findPseudoMinima(R, rf_electrodes, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec, tol=EPSILON):
-    coeffs = get_electrode_coefficients(rf_electrodes, R, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec)
+def findPseudoMinima(R, rf_electrodes, spaces, fit_ranges, unit_potentials, Fvec, tol=EPSILON):
+    coeffs = get_electrode_coefficients(rf_electrodes, R, spaces, fit_ranges, unit_potentials, Fvec)
 
     def potential_function(pt):
         return compute_fitted_potential(pt, R, coeffs)
@@ -342,7 +337,7 @@ def findPseudoMinima(R, rf_electrodes, coeff_cache, spaces, fit_ranges, unit_pot
     return result.x
 
 # TODO clean up this function
-def findPseudoMinimaRadial(R, rf_electrodes, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec, tol=EPSILON):
+def findPseudoMinimaRadial(R, rf_electrodes, spaces, fit_ranges, unit_potentials, Fvec, tol=EPSILON):
     """
     Given point R, find the location of the minimum of the polynomial
     approximation of the pseudopotential when restricted to the radial
@@ -350,7 +345,7 @@ def findPseudoMinimaRadial(R, rf_electrodes, coeff_cache, spaces, fit_ranges, un
     """
     R = np.array(R)
     r = R[0]
-    coeffs = get_electrode_coefficients(rf_electrodes, R, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec)
+    coeffs = get_electrode_coefficients(rf_electrodes, R, spaces, fit_ranges, unit_potentials, Fvec)
 
     def potential_function(point):
         return compute_fitted_potential(point, R, coeffs)
@@ -405,7 +400,8 @@ def find_total_minimum_discrete(voltages, rf_electrodes, xs, ys, zs):
 # TODO clean up this function more
 # rename to `get_electrode_group_coefficients`?
 # or make it return a matrix, shape (n_electrodes, len_fvec)
-def get_electrode_coefficients(electrodes, R, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec):
+
+def get_electrode_coefficients(electrodes, R,  spaces, fit_ranges, unit_potentials, Fvec):
 
     """
     Given a list of electrodes, find the Taylor coefficients of the
@@ -432,19 +428,12 @@ def get_electrode_coefficients(electrodes, R, coeff_cache, spaces, fit_ranges, u
     ValueError
         If the given coordinate is not in bounds.
     """
-
     spaces = [np.array(x) for x in spaces]
     r = np.array(R).reshape(-1, 3)
     assert r.shape == (1, 3)
 
     if not is_coord_in_bounds(r.reshape(3), spaces):
         raise ValueError("Coordinates {} not in bounds".format(R))
-
-    # TODO make this a proper LRU cache
-    # check the cache
-    myKey = str(electrodes)+str(r)
-    if myKey in coeff_cache.keys():
-        return coeff_cache[myKey]
 
     coords_array = []
     for space, r_coord, fit_range in zip(spaces, r[0], fit_ranges):
@@ -454,31 +443,20 @@ def get_electrode_coefficients(electrodes, R, coeff_cache, spaces, fit_ranges, u
     xpts, ypts, zpts = coords_array
 
     # cartesian product, but sorted first by y, then z, then x.
-    # shape = (-1, 3)
     lattice_points = cartesian_product_ysort(xpts, ypts, zpts)
 
     el_vec = [[k, 1] for k in electrodes]
+
     pots = compute_potential(lattice_points, el_vec, unit_potentials)  # This is a 1D list
 
-    # To get coefficients a[i] for basis functions f[i] : R3 => R
-    # producing a fit to a function phi : R3 => R, as
-    #
-    # phi ~ sum_i a[i] * f[i](r)
-    #
-    # given values on some set of points r[j],
-    # define matrix F[i, j] = f[i](r[j])
-    # so that F.T[j, i] . a[i] ~ phi(r[j]).
-    #
-    # Intuitively, we should be able to find a[i] by some matrix inverse.
-    # Indeed, we use the matrix pseudoinverse A^+, which by definition
-    # is the matrix such that for any least squares problem Ax ~ b
-    # x = A^+ b is the solution.
+    # Most expensive functions here until return: 
 
     f_matrix_transpose = evaluate_f_vector(lattice_points - r, Fvec)
+
     f_pinv = la.pinv(f_matrix_transpose)  # pinv commutes with transposition
     coeff_fit = np.dot(f_pinv, pots)
 
-    coeff_cache[myKey] = coeff_fit
+
     return coeff_fit
 
 # TODO clean up this function
@@ -487,10 +465,11 @@ def get_electrode_coefficients(electrodes, R, coeff_cache, spaces, fit_ranges, u
 #   to observed coefficients at the point R, where the coefficients
 #   of interest are the ones in cons.
 # Returned matrix has dimensions of N_coeff x N_electrodes
-def generateCMatrixPt(R, cons, electrode_grouping, function_map, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec):
+def generateCMatrixPt(R, cons, electrode_grouping, function_map,  spaces, fit_ranges, unit_potentials, Fvec):
     Cpt = np.zeros((len(electrode_grouping), len(cons)))
     for i, el in enumerate(electrode_grouping):
-        all_coeffs = get_electrode_coefficients(el, R, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec)
+        all_coeffs = get_electrode_coefficients(el, R,  spaces, fit_ranges, unit_potentials, Fvec)
+
         Cpt[i] = [all_coeffs[function_map[k]] for k, _ in cons]
     return Cpt.T
 
@@ -501,11 +480,11 @@ def generateCMatrixPt(R, cons, electrode_grouping, function_map, coeff_cache, sp
 #   C which maps voltages to observed coefficients at those points.
 # If n_pts > 1, cons is an array of arrays of tuples, each tuple is one constraint
 # Returned matrix has dimensions of N_constraints x N_electrodes
-def generateCMatrix(R, electrode_grouping, function_map, coeff_cache, spaces, fit_ranges, cons, unit_potentials, Fvec):
+def generateCMatrix(R, electrode_grouping, function_map,  spaces, fit_ranges, cons, unit_potentials, Fvec):
     C = np.zeros(len(electrode_grouping))
     for r, c in zip(R, cons):
         # Should this be vstack? TODO: Fix this?
-        C = np.vstack((C, generateCMatrixPt(r, c, electrode_grouping, function_map, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec)))
+        C = np.vstack((C, generateCMatrixPt(r, c, electrode_grouping, function_map,  spaces, fit_ranges, unit_potentials, Fvec)))
 
     return C[1::]
 
@@ -513,7 +492,6 @@ def generateCMatrix(R, electrode_grouping, function_map, coeff_cache, spaces, fi
 # Change dV constraint to be an absolute voltage rather than a distance
 # Add/refine a constraint which mimizes the total size of the voltage vector
 # Better documentation/reasoning for the weighting of higher-order coefficients
-
 @cache
 def findControlVoltages(
         R, electrode_grouping, spaces, fit_ranges, unit_potentials,
@@ -558,7 +536,6 @@ def findControlVoltages(
 
     fit_functions = generate_fit_functions()
     Fvec = tuple([fit_functions[k] for k in fit_functions.keys()])
-
     function_map = {k: ind for (ind, k) in enumerate(fit_functions.keys())}
 
     fixed_voltages.sort(key=lambda cond: cond[0])
@@ -568,10 +545,8 @@ def findControlVoltages(
     for i in range(len(fixed_voltage_indices)):
         fixed_voltage_indices[i] -= i
 
-
     # Sort constraints
-
-    C = generateCMatrix(R, electrode_grouping, function_map, coeff_cache, spaces, fit_ranges, cons, unit_potentials, Fvec)
+    C = generateCMatrix(R, electrode_grouping, function_map,  spaces, fit_ranges, cons, unit_potentials, Fvec)
 
 
     # Converts the target coefficient constraints in cons, which can include
@@ -618,26 +593,26 @@ def findControlVoltages(
     
 # Given a list of electrodes tied together and voltages to apply,
 #   sampled over pts_side^3 points uniformly through the cube to fit functions.
-def getCoefficientsForElVoltage(configuration, R, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec):
+def getCoefficientsForElVoltage(configuration, R,  spaces, fit_ranges, unit_potentials, Fvec):
     c = configuration[0]
-    coeffs = c[1]*get_electrode_coefficients(c[0], R, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec)
+    coeffs = c[1]*get_electrode_coefficients(c[0], R,  spaces, fit_ranges, unit_potentials, Fvec)
     for c, v in configuration[1::]:
-        coeffs += v*get_electrode_coefficients(c, R, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec)
+        coeffs += v*get_electrode_coefficients(c, R,  spaces, fit_ranges, unit_potentials, Fvec)
     return coeffs
 
-def get_config_coefficients(config, R, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec):
+def get_config_coefficients(config, R,  spaces, fit_ranges, unit_potentials, Fvec):
     """
     """
     coefficients = 0
     for electrode, voltage in config:
-        coefficients += voltage * get_electrode_coefficients(config, R, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec)
+        coefficients += voltage * get_electrode_coefficients(config, R,  spaces, fit_ranges, unit_potentials, Fvec)
     return coefficients
 
 # TODO clean up this function
 # Given a point R and a list of electrodes of interest, computes the
 #   coefficients specified in coeffs (in plain text e.g. 'xz') and prints
 #   them. Useful for debugging purposes.
-def printCoefficients(R, electrodes, coeffs, function_map, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec, printing=True):
+def printCoefficients(R, electrodes, coeffs, function_map,  spaces, fit_ranges, unit_potentials, Fvec, printing=True):
     """
     Given a point, a list of electrodes, and a set of monomials,
     return the coefficients on those monomials in the Taylor expansion
@@ -665,7 +640,7 @@ def printCoefficients(R, electrodes, coeffs, function_map, coeff_cache, spaces, 
         coe = np.zeros((0, 1))
         if printing:
             print("Electrode", electrode)
-        C = get_electrode_coefficients([electrode], R, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec)
+        C = get_electrode_coefficients([electrode], R,  spaces, fit_ranges, unit_potentials, Fvec)
         for co in coeffs:
             if printing:
                 print(co, C[function_map[co]])
@@ -676,7 +651,7 @@ def printCoefficients(R, electrodes, coeffs, function_map, coeff_cache, spaces, 
 # TODO clean up this function
 # Given a point R and voltages to apply, computes the observed coefficients
 #   specified in coeffs and returns them. Useful for simulations.
-def voltageToCoefficients(R, voltages, coeffs, function_map, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec):
+def voltageToCoefficients(R, voltages, coeffs, function_map,  spaces, fit_ranges, unit_potentials, Fvec):
     R = np.array(R)
     config = ungroup_configuration(voltages)
     retcoeffs = np.zeros((len(coeffs), ))
@@ -684,13 +659,13 @@ def voltageToCoefficients(R, voltages, coeffs, function_map, coeff_cache, spaces
         coe = np.zeros((0, ))
 
         # TODO terrible name, fix
-        C = get_electrode_coefficients([el], R.reshape(3, -1).T, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec)*v
+        C = get_electrode_coefficients([el], R.reshape(3, -1).T,  spaces, fit_ranges, unit_potentials, Fvec)*v
         for co in coeffs:
             coe = np.append(coe, C[function_map[co]])
         retcoeffs += coe.reshape(-1)
     return retcoeffs
 
-def compute_potential_fit(R, points, electrode_config, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec):
+def compute_potential_fit(R, points, electrode_config,  spaces, fit_ranges, unit_potentials, Fvec):
     """
     Given a Taylor expansion point R and some electrode configuration,
     compute the (Taylor-fitted-at-R) potential at a series of points.
@@ -716,7 +691,7 @@ def compute_potential_fit(R, points, electrode_config, coeff_cache, spaces, fit_
     potentials = np.zeros((len(points),))
     for electrode, voltage in electrode_config:
         # basis function coefficients in fit at R
-        electrode_coeffs = get_electrode_coefficients([electrode], R, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec)
+        electrode_coeffs = get_electrode_coefficients([electrode], R,  spaces, fit_ranges, unit_potentials, Fvec)
 
         # values of the basis functions
         electrode_f_matrix = evaluate_f_vector(points - R)
@@ -749,7 +724,7 @@ def compute_total_potential_axes(R, config, rf_electrodes, printing=True):
 
     return coeffs
 
-def tilt_with_pseudo(R, theta_target, uu, rf_axis, rf_electrodes, function_map, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec, delta=3):
+def tilt_with_pseudo(R, theta_target, uu, rf_axis, rf_electrodes, function_map,  spaces, fit_ranges, unit_potentials, Fvec, delta=3):
     """
     Find dc potential constraints that produce a combined dc+rf
     pseudopotential with desired radial tilt angle and axial frequency.
@@ -792,7 +767,7 @@ def tilt_with_pseudo(R, theta_target, uu, rf_axis, rf_electrodes, function_map, 
     ab = 0
 
     rf_radial_coefficients = printCoefficients(
-        R, rf_electrodes, coeff_name_strings, function_map, coeff_cache, spaces, fit_ranges, unit_potentials, Fvec, printing=False)[0]
+        R, rf_electrodes, coeff_name_strings, function_map,  spaces, fit_ranges, unit_potentials, Fvec, printing=False)[0]
     rfaa, rfab, rfbb = rf_radial_coefficients[:, 0]
 
     def tilt_error(theta_tilt):
