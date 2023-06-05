@@ -259,14 +259,15 @@ def evaluate_f_vector(positions, Fvec):
         giving the value of each function in Fvec applied
         to each 3D coordinate.
     """
-    positions_arr = np.array(positions)
-    # positions as a list of 3D coordinates
-    positions_matrix = positions_arr.reshape(-1, 3)
-    
-    f_matrix = [[fn(pos) for fn in Fvec] for pos in positions_matrix]
 
     num_fs = len(Fvec)
-    f_tensor = np.array(f_matrix).reshape(positions_arr.shape[:-1] + (num_fs,))
+    
+    # vect_fn = np.vectorize(lambda pos: np.array([fn(pos) for fn in Fvec]), signature = f'(m)->({num_fs})', cache = True)
+    # f_matrix = np.array(vect_fn(positions))
+    
+    f_matrix = [[fn(pos) for fn in Fvec] for pos in positions]
+
+    f_tensor = np.array(f_matrix).reshape(positions.shape[:-1] + (num_fs,))
 
     return f_tensor
 
