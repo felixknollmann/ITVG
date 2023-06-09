@@ -658,6 +658,106 @@ class VoltageGeneration(object):
         return(target_coeffs, order_coeffs)
 
 
+    def directInvert(self, R, yycons, tilt):
+        
+        # Constrain first derivatives, trap strengths, alignment with RF null
+        constraints = [('xy', 0),('yy', yycons),('yz',0)]
+        constraints = [('x',0),('y',0),('z',0)] + constraints
+        constraints = [[c for c in constraints] for _ in range(len(R))]
+        Cmat = self.generateCMatrix(R,constraints)
+        tcs, _ = self.target_coeff_conversion(R,constraints)
+        
+        # Constrain tilts.
+        # # Oh hey it factorizes!
+        # # x=c-a, y=2b, z = cot(T)
+        # # (x+yz)^2 = x^2+y^2
+        # # 2xyz + y^2z^2 = y^2
+        # # 2xz = y(1-z^2)
+        # # 2x = y(1/z - z)
+        rows = []
+        for r in R:
+            CmatXZ = self.generateCMatrix([r],[[('xx',0),('xz',0),('zz',0)]])
+            x = CmatXZ[2]-CmatXZ[0]
+            y = 2*CmatXZ[1]
+            zz = 1/np.tan(tilt*np.pi/180)
+            z = 1/zz-zz
+            rows += [y*z-2*x]
+        
+        # Now put the matrix together.
+        fullMat = np.concatenate((Cmat,rows))
+        tcs2 = np.concatenate((tcs,[[0]]*len(R)))
+        return np.linalg.lstsq(fullMat, tcs2)[0]
+
+    def directShim(self, term, val=1e-4, R=[[0,0,50]], zone=1, tilt=30):
+        
+        # Constrain first derivatives, trap strengths, alignment with RF null
+        constraints = [('xy', 0),('yy', 0),('yz',0)]
+        constraints = [('x',0),('y',0),('z',0)] + constraints
+        constraints = [[c for c in constraints] for _ in range(len(R))]
+        constraints[zone-1][constraints[zone-1].index((term,0))]= (term,val)
+        
+        Cmat = self.generateCMatrix(R,constraints)
+        tcs, _ = self.target_coeff_conversion(R,constraints)
+        
+        # Constrain tilts.
+        rows = []
+        for r in R:
+            CmatXZ = self.generateCMatrix([r],[[('xx',0),('xz',0),('zz',0)]])
+            x = CmatXZ[2]-CmatXZ[0]
+            y = 2*CmatXZ[1]
+            zz = 1/np.tan(tilt*np.pi/180)
+            z = 1/zz-zz
+            rows += [y*z-2*x]
+        
+        # Now put the matrix together.
+        fullMat = np.concatenate((Cmat,rows))
+        tcs2 = np.concatenate((tcs,[[0]]*len(R)))
+        return np.linalg.lstsq(fullMat, tcs2)[0]
+
+    def directInvertXX(self, R, xxcons, yycons, tilt):
+        
+        # Constrain first derivatives, trap strengths, alignment with RF null
+        constraints = [('xx',xxcons),('xy', 0),('yy', yycons),('yz',0)]
+        constraints = [('x',0),('y',0),('z',0)] + constraints
+        constraints = [[c for c in constraints] for _ in range(len(R))]
+        Cmat = self.generateCMatrix(R,constraints)
+        tcs, _ = self.target_coeff_conversion(R,constraints)
+        
+        # Constrain tilts.
+        # # Oh hey it factorizes!
+        # # x=c-a, y=2b, z = cot(T)
+        # # (x+yz)^2 = x^2+y^2
+        # # 2xyz + y^2z^2 = y^2
+        # # 2xz = y(1-z^2)
+        # # 2x = y(1/z - z)
+        rows = []
+        for r in R:
+            CmatXZ = self.generateCMatrix([[0,r[1],50]],[[('xx',0),('xz',0),('zz',0)]])
+            x = CmatXZ[2]-CmatXZ[0]
+            y = 2*CmatXZ[1]
+            zz = 1/np.tan(tilt*np.pi/180)
+            z = 1/zz-zz
+            rows += [y*z-2*x]
+        
+        # Now put the matrix together.
+        fullMat = np.concatenate((Cmat,rows))
+        tcs2 = np.concatenate((tcs,[[0]]*1))
+        return np.linalg.lstsq(fullMat, tcs2)[0]
+
+    def genarbshim(self,term,val=1e-5,constrainTerms=['x','y','z','xx','yy','zz','xy','yz','xz'],R=[[0,0,50]]):
+        if term in constrainTerms:
+            constrainTerms.remove(term)
+        constraints = [(c,0) for c in constrainTerms]
+        constraints += [(term,val)]
+        constraints = self.sortCons([constraints])
+        Cmat = self.generateCMatrix(R,constraints)
+        tcs, _ = self.target_coeff_conversion(R, constraints)
+        shim_voltages = np.linalg.lstsq(Cmat, tcs)
+        return shim_voltages[0]
+
+
+    def checkTerm(self,R,voltageset,terms):
+        return self.generateCMatrix(R,[[(term,0) for term in terms]]).dot(voltageset)
 
 
     # TODO clean up this function
@@ -1108,3 +1208,52 @@ class VoltageGeneration(object):
     # Used to sort fitting functions
     def encode_string(self, s):
         return s.replace('x', '1').replace('y', '2').replace('z', '3').replace('const', '0')
+
+
+    # This function returns two tilt angles based on the second derivative Hessian.
+    # You can give it voltages in which case it will compute the appropriate taylor
+    # terms on its own, or you can give it the Hessian Matrix:
+    #
+    # hessian=[[xx, xy, xz],
+    #          [xy, yy, yz],
+    #          [xz, yz, zz]]
+    #
+    # Or just a list of second derivatives:
+    # 
+    # deriv2list=[xx,yy,zz,xy,xz,yz]
+    def checkTilt(self,voltages=[0]*21,deriv2list=[0]*6,hessian=np.full((3,3),0.0),R=[[0,0,50]]):
+        hessianTerms = ['xx','yy','zz','xy','xz','yz']
+        if np.any(voltages):
+            deriv2list = self.checkTerm(R,voltages,hessianTerms)
+        if np.any(deriv2list):
+            for i in range(3):
+                for j in range(3):
+                    hessian[i][j] = deriv2list[i if i==j else i+j+2]
+        if np.any(hessian):
+            #Get matrix of normalized eigenvectors:
+            eigVecs = np.linalg.eig(hessian)[1]
+            
+            # Find the one with greatest projection on Y-axis:
+            yvecindex = np.argmax(abs(eigVecs[1]))
+            eigY = eigVecs[:,yvecindex]
+            
+            # And the one with greatest projection on Z-axis:
+            zvecindex = np.argmax(abs(eigVecs[2]))
+            eigZ = eigVecs[:,zvecindex]
+            
+            # Find angles between actual axes and maximally aligned eigenvectors.
+            # These are arccosines of dot products, but dot product simplifies in this case.
+            yangle = np.arccos(eigY[1])
+            zangle = np.arccos(eigZ[2])
+            
+        else:
+            print('warning, empty hessian in tilt checker.')
+            yangle = 0
+            zangle = 0
+            
+        angtrim = lambda angle:abs((angle*180/np.pi+90)%180 - 90)
+        
+        output= np.full((2,1),0)
+        output[0] = angtrim(yangle)
+        output[1] = angtrim(zangle)
+        return(output)
