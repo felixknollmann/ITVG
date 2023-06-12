@@ -12,7 +12,7 @@ ELEM_CHARGE = 1.602e-19  # in coulombs
 amu = 1.66053904e-27  # in kg
 EPSILON = 1e-15
 
-class electric_boogaloo():
+class ElectricBoogaloo():
 
     def __init__(self):
 
@@ -54,7 +54,7 @@ class electric_boogaloo():
         print("Done in {:.2f} s".format(time.time() - import_start_time))
 
 
-    def getVoltages(self, R, trap_freq, shims, T, readout = True):
+    def get_voltages(self, R, trap_freq, shims, T, readout = True):
 
         yycons = 0.5 * self.m * (2 * np.pi * trap_freq)**2 * (1e-6)**2 / 1.602e-19
         xxcons, zzcons = -4 * yycons, 3 * yycons
@@ -69,11 +69,11 @@ class electric_boogaloo():
         self.constraints = tuple(sort_constraints(constraints, max([len(tups[0]) for tups in constraints])))
         voltages, ls_coeffs = findControlVoltages((R,), self.electrode_grouping, self.spaces, self.fit_ranges, self.unit_potentials, cons=(self.constraints,))
         if readout:
-            self.readOut(voltages, ls_coeffs)
+            self.read_out(voltages, ls_coeffs)
             
         return voltages
 
-    def readOut(self, voltages, ls_coeffs):
+    def read_out(self, voltages, ls_coeffs):
         um2, diff_dict = (1e-6)**2, {}
         def get_stats(r_coeffs):
             i = 0
@@ -116,6 +116,7 @@ class electric_boogaloo():
             else:
                 print(f"Case at R = {case['R']} failed.\nProduced {out}, not {case['result']}")
             print(f'{passed}/{len(cases)}')
+    
 
 
 

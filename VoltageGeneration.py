@@ -8,6 +8,7 @@ import itertools
 import os
 import re
 import time
+from multiprocessing import Pool, Process
 
 import numpy as np
 import numpy.linalg as la
@@ -15,7 +16,47 @@ from scipy.interpolate import RegularGridInterpolator
 import scipy.optimize as sciopt
 
 from functools import lru_cache as cache
+test_f_matrix = []
 
+
+def generate_fit_functions(order=4):
+    """
+    Generates all x^s*y^t*z^u s.t. s+t+u = i, but elements which are
+        identical under a permutation are omitted, i.e. x*x*y is present,
+        but x*y*x is not. Takes a maximum order (maximum i) as argument. 4 is quartic.
+    Returns a dictionary that can be accessed via dictout["..."] where "..."
+        is a string identifiying the monomial
+    Note that the identifiers are all in nondecreasing order with x<y<z, so xyz
+        would be present, but xzy and zxy would not
+    """
+    # Shorthand for making basis functions legible
+    x = lambda R: R[0]
+    y = lambda R: R[1]
+    z = lambda R: R[2]
+
+    dictout = collections.OrderedDict()
+    for i in range(1, order+1):
+        # Generates the combinations of a certain order
+        flist = list(itertools.combinations_with_replacement([x, y, z], i))
+        for f in flist:
+            # Construct the identifying string
+            identifier = ""
+            for g in f:
+                if g == x:
+                    identifier += "x"
+                if g == y:
+                    identifier += "y"
+                if g == z:
+                    identifier += "z"
+            # Sets that value to be the product of the individual components
+            dictout[identifier] = functools.reduce(lambda a, b: lambda r: a(r) * b(r), f)
+    
+    dictout['const'] = lambda R: 1
+    
+    return dictout
+
+fit_functions = generate_fit_functions()
+Fvec = tuple([fit_functions[k] for k in fit_functions.keys()])
 
 ELEM_CHARGE = 1.602e-19  # in coulombs
 EPSILON = 1e-15
@@ -241,6 +282,11 @@ def is_coord_in_bounds(position, spaces):
 
     return in_x and in_y and in_z
 
+def pp(paus, test_f_matrix):
+    print(paus)
+    for pos in paus:
+        test_f_matrix.append([fn(pos) for fn in Fvec])
+
 def evaluate_f_vector(positions, Fvec):
     """
     Evaluate the basis functions in Fvec (typically trivariate
@@ -261,10 +307,25 @@ def evaluate_f_vector(positions, Fvec):
     """
 
     num_fs = len(Fvec)
-    
     # vect_fn = np.vectorize(lambda pos: np.array([fn(pos) for fn in Fvec]), signature = f'(m)->({num_fs})', cache = True)
-    # f_matrix = np.array(vect_fn(positions))
-    
+    # f_matrix = np.array(vect_fn(positions))    
+
+    # f_matrix_process = Process(target = pp, args = (positions, test_f_matrix))
+    # f_matrix_process.start()
+    # f_matrix_process.join()
+    # print(test_f_matrix)
+
+    # for fn in Fvec:
+    #     subresult = map(fn, positions)
+    #     print(subresult) 
+
+    # f_matrix = [map(fn, positions) for fn in Fvec]
+
+    # print(f_matrix)
+
+    #with Pool(4) as pool:
+
+
     f_matrix = [[fn(pos) for fn in Fvec] for pos in positions]
 
     f_tensor = np.array(f_matrix).reshape(positions.shape[:-1] + (num_fs,))
@@ -321,6 +382,7 @@ def compute_fitted_potential(points, R, coeffs):
     fitted_potentials : ndarray, shape (N,)
         Value of the fitted potential function at the N points.
     """
+
     f_matrix = evaluate_f_vector(points - R)
     return f_matrix.dot(coeffs)
 
@@ -822,41 +884,6 @@ def createCustomFit(terms, default_constraints):
         dictout[ident] = functools.reduce(lambda a, b: lambda r: a(r)*b(r), flist)
     return dictout
 
-def generate_fit_functions(order=4):
-    """
-    Generates all x^s*y^t*z^u s.t. s+t+u = i, but elements which are
-        identical under a permutation are omitted, i.e. x*x*y is present,
-        but x*y*x is not. Takes a maximum order (maximum i) as argument. 4 is quartic.
-    Returns a dictionary that can be accessed via dictout["..."] where "..."
-        is a string identifiying the monomial
-    Note that the identifiers are all in nondecreasing order with x<y<z, so xyz
-        would be present, but xzy and zxy would not
-    """
-    # Shorthand for making basis functions legible
-    x = lambda R: R[0]
-    y = lambda R: R[1]
-    z = lambda R: R[2]
-
-    dictout = collections.OrderedDict()
-    for i in range(1, order+1):
-        # Generates the combinations of a certain order
-        flist = list(itertools.combinations_with_replacement([x, y, z], i))
-        for f in flist:
-            # Construct the identifying string
-            identifier = ""
-            for g in f:
-                if g == x:
-                    identifier += "x"
-                if g == y:
-                    identifier += "y"
-                if g == z:
-                    identifier += "z"
-            # Sets that value to be the product of the individual components
-            dictout[identifier] = functools.reduce(lambda a, b: lambda r: a(r) * b(r), f)
-    
-    dictout['const'] = lambda R: 1
-    
-    return dictout
 
 # Used to sort fitting functions
 def encode_string( s):
