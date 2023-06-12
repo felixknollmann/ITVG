@@ -8,7 +8,7 @@ from electric_boogaloo import ElectricBoogaloo
 #from artiq.protocols.pc_rpc import simple_server_loop
 from sipyco.pc_rpc import simple_server_loop
 from sipyco import common_args
-from artiq.tools import *
+#from artiq.tools import *
 
 logger = logging.getLogger(__name__)
 
@@ -22,10 +22,6 @@ def get_argparser():
     parser.add_argument(
         "--name",
         help="Experiment to run ITVG NDSP on.",
-    )
-    parser.add_argument(
-        "--port",
-        help="Port for talking to NDSP",
     )
     parser.add_argument(
         "--path",
