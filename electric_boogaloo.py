@@ -6,7 +6,6 @@ from math import tan as tan
 from VoltageGeneration import import_unit_potentials, findControlVoltages, parse_out, sort_constraints
 from test_data import cases
 
-args_path = "C:\\Users\\Agustin Valdes\\Desktop\\UROP\\Quanta\\Shuttling\\ITVG\\args.json"
 
 ELEM_CHARGE = 1.602e-19  # in coulombs
 amu = 1.66053904e-27  # in kg
@@ -14,7 +13,7 @@ EPSILON = 1e-15
 
 class ElectricBoogaloo():
 
-    def __init__(self):
+    def __init__(self, args_path):
 
         #Parse arguments from the json file
         args = json.load(open(args_path))
