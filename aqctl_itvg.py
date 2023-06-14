@@ -40,7 +40,7 @@ def main():
 
     try:
         simple_server_loop(
-            {"ITVG": dev}, common_args.bind_address_from_args(args), args.port)
+            {args.name: dev}, common_args.bind_address_from_args(args), args.port)
     finally:
         dev.close()
 
