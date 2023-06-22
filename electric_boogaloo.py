@@ -13,10 +13,10 @@ EPSILON = 1e-15
 
 class ElectricBoogaloo():
 
-    def __init__(self, args_path):
+    def __init__(self, json_obj):
 
         #Parse arguments from the json file
-        args = json.load(open(args_path))
+        args = json_obj#.load(json_str)
 
         self.grid_path, self.grid_name = args['path'], args['name']
 

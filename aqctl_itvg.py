@@ -3,8 +3,8 @@
 # Written by J. Stuart; based on the Novatech 409B Controller; thanks, Joe!
 
 import argparse, logging, sys, os
-
-from electric_boogaloo import ElectricBoogaloo
+import json
+from power_plant import PowerPlant
 #from artiq.protocols.pc_rpc import simple_server_loop
 from sipyco.pc_rpc import simple_server_loop
 from sipyco import common_args
@@ -23,20 +23,19 @@ def get_argparser():
         "--name",
         help="Experiment to run ITVG NDSP on.",
     )
-    parser.add_argument(
-        "--path",
-        help="Path to json file containing instantiation arguments",
-    )
 
     common_args.verbosity_args(parser)
     return parser
 
 def main():
+
+    record = dict()
+
     args = get_argparser().parse_args()
     #init_logger(args)
     common_args.init_logger_from_args(args)
 
-    dev = ElectricBoogaloo(args.path)
+    dev = PowerPlant()
 
     try:
         simple_server_loop(
