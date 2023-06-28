@@ -35,6 +35,7 @@ default_constraints = [(a,0) for a in allcoeffs[1:9]]
 
 class VoltageLoader():
     def __init__(self, grid_path='', scale=1e-6):
+        self.scale = scale
 
         if grid_path=='':
             myCompName = os.environ['COMPUTERNAME']
@@ -81,7 +82,6 @@ class VoltageLoader():
 
     def import_unit_potentials(self,
         path,
-        scale=1e-6,
         verbose=True
     ):
         """
@@ -192,19 +192,26 @@ class VoltageLoader():
 
         return tuple(interpolators), spaces, defaultGrouping
 
-def cartesian_product_ysort(xpts, ypts, zpts):
-    """
-    Given sorted 1D arrays xpts, ypts, zpts,
-    return the Cartesian product xpts * ypts * zpts,
-    sorted first by y, then z, then x.
-    """
-    return np.roll(
-        np.array(
-            np.meshgrid(ypts, zpts, xpts)
-        ).reshape(3, -1).T,
-        1,
-        axis=1,
-    )
+    def cartesian_product_ysort(xpts, ypts, zpts):
+        """
+        Given sorted 1D arrays xpts, ypts, zpts,
+        return the Cartesian product xpts * ypts * zpts,
+        sorted first by y, then z, then x.
+        """
+        return np.roll(
+            np.array(
+                np.meshgrid(ypts, zpts, xpts)
+            ).reshape(3, -1).T,
+            1,
+            axis=1,
+        )
+
+
+
+class MatrixManager:
+    
+
+
 
 def rotate_coeffs(theta, aa, ab, bb):
     """
