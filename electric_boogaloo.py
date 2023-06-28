@@ -1,10 +1,23 @@
+# What should a client be able to do?
+# 1. specify information about grid files to use, electrode groupings, ion mass, rf settings one time.
+# 2. compute DC voltages with a variety of constraints.
+# 3. compute coefficients associated with existing voltages.
+# 4. compute DC voltages for multi-well traps.
+# 5. determine radial frequencies including pseudopotential.
+# 6. compute constraints or voltages corresponding to desired frequencies, tilts.
+
 import time
 import numpy as np
 import json
+import os
+import statistics
+from pprint import pformat
 
 from math import tan as tan
-from VoltageGeneration import import_unit_potentials, findControlVoltages, parse_out, sort_constraints
+from VoltageGeneration import VoltageLoader, findControlVoltages, sort_constraints, findControlCoefficients
 from test_data import cases
+
+
 
 
 ELEM_CHARGE = 1.602e-19  # in coulombs
@@ -12,92 +25,87 @@ amu = 1.66053904e-27  # in kg
 EPSILON = 1e-15
 
 class ElectricBoogaloo():
+    """
+    This class is the driver of the ITVG NDSP.
+    An acquisition controller makes it's methods accessible to clients.
+    """
 
-    def __init__(self, json_obj):
+    def __init__(self):
+        self.fit_ranges = (5,10,5)
+        self.grids = {'default':VoltageLoader()}
+        
+    def define_grid_files(self, name, path):
+        """
+        Specify a new alias for a new set of grid files indicated by their path on the system running this module.
+        """
+        self.grids[name] = VoltageLoader(path)
+        
+    def loaded_grid_files(self):
+        """
+        See a list of the grid files that have been loaded.
+        They are organized in a dictionary format showing both their string alias and the path to the folder.
+        """
+        return pformat({k:v.grid_path for k,v in self.grids.items()})
+    
+    
+    def get_coefficients(self, voltages, cons=((('xy',0),('xz',0),('yz',0),('xx',0),('yy',0),('zz',0)),), R=((0,0,50),), grouping= (), grid='default'):
+        """
+        Instead of Ion trap voltage generation, this method does the reverse, 
+        looking at the taylor coefficients implied by an already generated voltage set.
+        """
+        if grouping==():
+            group = self.grids[grid].defaultGrouping
 
-        #Parse arguments from the json file
-        args = json_obj#.load(json_str)
-
-        self.grid_path, self.grid_name = args['path'], args['name']
-
-        self.electrode_grouping = tuple([(x,) for x in range(1, 21)])
-        self.electrode_ordering = args['electrode_ordering']
-        self.rf_electrodes = eval(args['rf_electrodes'])
-        self.m = args['m'] *amu
-        self.v_rf = args['v_rf']
-        self.scale = args['scale']
-
-        self.rf_axis, self.rf_omega = args['rf_axis'], eval(args['rf_omega'])
-
-        self.fit_ranges = tuple(x/self.scale for x in [5e-6, 10e-6, 5e-6])
-        self.trap_length_scale = 5e-6 / self.scale
-
-        import_start_time = time.time()
-
-        unit_potentials, spaces = import_unit_potentials(
-            self.grid_path, self.grid_name, self.rf_electrodes, self.v_rf, self.m,
-            self.rf_omega, self.scale, verbose=True)
+        return findControlCoefficients(R, voltages, cons, group, self.grids[grid].spaces, self.fit_ranges, self.grids[grid].unit_potentials)
         
 
-        upots = [x for x in range(len(unit_potentials)+1)]
-        for k in unit_potentials.keys():
-            upots[k] = unit_potentials[k]
+    def get_voltages(self, R=((0,0,50),), trap_freq=1.3e6, shims=(0,0,0), angle=30, readout = True, constraints=((),), grouping=(), grid='default', mass=1.67*88e-27):
+        if type(R[0])==type(3):
+            R = (R,)
+        if constraints==((),):
+            yycons = 0.5 * mass * (2 * 3.14159265358979 * trap_freq)**2 * (1e-6)**2 / 1.602e-19
+            xxcons, zzcons = -4 * yycons, 3 * yycons
 
-        self.unit_potentials = tuple(upots)
+            xzcons = tan(2*np.radians(angle))*(xxcons + zzcons)/2 
 
-
-        self.spaces = tuple([tuple(array) for array in spaces])
-
-        self.constraints = None
-
-        print("Done in {:.2f} s".format(time.time() - import_start_time))
-
-
-    def get_voltages(self, R, trap_freq, shims, T, readout = True):
-
-        yycons = 0.5 * self.m * (2 * np.pi * trap_freq)**2 * (1e-6)**2 / 1.602e-19
-        xxcons, zzcons = -4 * yycons, 3 * yycons
-
-        xzcons = tan(2*np.radians(T))*(xxcons + zzcons)/2 
-
-
-        #Need faster way to sort constraints - actually that isn't the issue
-        constraints = [('x', shims[0]), ('y', shims[1]), ('z', shims[2]), ('xy', 0), ('xz', xzcons), ('yy', yycons), ('yz', 0)]
+            constraints = tuple([(('x', shims[0]), ('y', shims[1]), ('z', shims[2]), ('xy', 0), ('xz', xzcons), ('yy', yycons), ('yz', 0))]*len(R))
+        if not grid in self.grids:
+            raise ValueError(f'Grid named "{grid}" not yet defined.')
+        
+        if grouping==():
+            grouping = self.grids[grid].defaultGrouping
         
 
-        self.constraints = tuple(sort_constraints(constraints, max([len(tups[0]) for tups in constraints])))
-        voltages, ls_coeffs = findControlVoltages((R,), self.electrode_grouping, self.spaces, self.fit_ranges, self.unit_potentials, cons=(self.constraints,))
+        constraints = sort_constraints(constraints)
+        voltages, ls_coeffs = findControlVoltages(R, grouping, self.grids[grid].spaces, self.fit_ranges, self.grids[grid].unit_potentials, cons=constraints)
         if readout:
-            self.read_out(voltages, ls_coeffs)
+            self.read_out(voltages, constraints, ls_coeffs, mass)
             
         return voltages
 
-    def read_out(self, voltages, ls_coeffs):
+    def read_out(self, voltages, constraints, ls_coeffs, mass):
         um2, diff_dict = (1e-6)**2, {}
-        def get_stats(r_coeffs):
-            i = 0
-            print(f'\nParsed constraints:\n {self.constraints}\n')
-            print("Target v Realized Coefficients:")
-            for direc, coeff in self.constraints:
-                diff = coeff - r_coeffs[i]
-
+        i = 0
+        print(f'\nParsed constraints:\n {constraints}\n')
+        print("Target v Realized Coefficients:")
+        for zone in constraints:
+            for direc, coeff in zone:
+                diff = coeff - ls_coeffs[i]
+                
                 diff_dict[direc] = diff
-
-
-                print(f'{direc}: {coeff} vs. {r_coeffs[i]}; Diff = {diff}')
+                
+                
+                print(f'{direc}: {coeff} vs. {ls_coeffs[i]}; Diff = {diff}')
                 if direc in ['xx', 'yy', 'zz']:
-                    actl_freq = 1/(2*np.pi)*np.sqrt((2*abs(coeff))/(self.m*(um2/ELEM_CHARGE)))            
-                    realized_freq =  1/(2*np.pi)*np.sqrt((2*abs(r_coeffs)[i])/(self.m*(um2/ELEM_CHARGE)))
+                    actl_freq = 1/(2*np.pi)*np.sqrt((2*abs(coeff))/(mass*(um2/ELEM_CHARGE)))            
+                    realized_freq =  1/(2*np.pi)*np.sqrt((2*abs(ls_coeffs)[i])/(mass*(um2/ELEM_CHARGE)))
                     print(f'    Abs Freq Diff: {int(abs(actl_freq - realized_freq))} Hz')
-                    
+                
                 if direc in ['x', 'y', 'z']:
-                    print(f'    Abs Diff: {(coeff - r_coeffs[i])*1e6} V/m')
+                    print(f'    Abs Diff: {(coeff - ls_coeffs[i])*1e6} V/m')
+                
                 i +=1
         
-        get_stats(ls_coeffs)
-
-        print("\nElectrode Voltages:\n", parse_out(voltages, self.electrode_ordering))
-
     def validate(self, print_params = False):
 
         if print_params:
@@ -115,7 +123,8 @@ class ElectricBoogaloo():
             else:
                 print(f"Case at R = {case['R']} failed.\nProduced {out}, not {case['result']}")
             print(f'{passed}/{len(cases)}')
-    
-
-
-
+            
+E = ElectricBoogaloo()
+E.get_voltages()
+a = E.get_voltages(R=((0,-300,50),(0,300,50)),constraints=((('x',0),('y',0),('z',0),('yy',3e-5),('xx',4e-5),('xy',0),('yz',0),('xz',0)),(('x',0),('y',0),('z',0),('yy',3e-5),('xy',0),('xz',0),('yz',0))))
+E.get_coefficients(a,R=((0,-300,50),(0,300,50)))
