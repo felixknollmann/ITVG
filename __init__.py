@@ -1,1 +1,1 @@
-import electric_boogaloo
+import ElectricBoogaloo

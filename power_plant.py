@@ -1,4 +1,12 @@
-from  electric_boogaloo import ElectricBoogaloo
+# What should a client be able to do?
+# 1. specify information about grid files to use, electrode groupings, ion mass, rf settings one time.
+# 2. compute DC voltages with a variety of constraints.
+# 3. compute coefficients associated with existing voltages.
+# 4. compute DC voltages for multi-well traps.
+# 5. determine radial frequencies including pseudopotential.
+# 6. compute constraints or voltages corresponding to desired frequencies, tilts.
+
+from  ElectricBoogaloo import ElectricBoogaloo
 import json
 
 class PowerPlant():
