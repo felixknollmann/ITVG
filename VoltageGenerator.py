@@ -17,32 +17,11 @@ from scipy.interpolate import RegularGridInterpolator
 
 class VoltageGenerator():
 
-    def __init__(self, grid_path='', scale=1e-6, fit_ranges=[5,10,5], order=2):
+    def __init__(self, grid_path, scale=1e-6, fit_ranges=[5,10,5], order=2):
         self.scale = scale
         self.fit_ranges=fit_ranges
         self.grid_path = grid_path
         self.order = order
-
-        # Generate a function map specifying the ordering of basis functions.
-        # These basis functions are used in the computation of directional
-        # derivatives from gridded scalar potential data.
-        w = ['w','x','y','z']
-        self.allcoeffs = ['1']+[(a+b+c+d).replace('w','') for a,b,c,d 
-                        in itertools.product(w,w,w,w) if a<=b<=c<=d][1:]
-        self.function_map = lambda c:self.allcoeffs.index(c)
-
-        self.constraintNum = len([a for a in self.allcoeffs if len(a)<=order])
-
-        if grid_path=='':
-            myCompName = os.environ['COMPUTERNAME']
-            if myCompName.endswith('MITLL'):
-                if os.name == 'nt':
-                    grid_path = 'N:\\Programs\\Ions Share\\TrapFiles\\LL Standard Traps\\GridFiles'
-                elif os.name == 'posix':
-                    grid_path = '/home/ions/Documents/quanta-ndsp/ITVG/gridfiles/AngleTrap'
-            else:
-                print('no default grid path specified for voltage NDSPs on this machine.')
-                return
 
         self.CMats = {}
 
@@ -249,8 +228,10 @@ class VoltageGenerator():
         Given a single point R, returns a matrix C which maps voltages to taylor coefficients there.
         """
         if not R in self.CMats.keys():
-            Cpt = np.zeros((self.elNum, self.constraintNum))
             for i, el in enumerate(self.electrodes):
+                A = self.get_electrode_coefficients(el,R)
+                if i==0:
+                    Cpt = np.zeros((self.elNum,len(A)))
                 Cpt[i] = self.get_electrode_coefficients(el, R)
             self.CMats[R] = Cpt.T
-        return self.CMats[R][1::]
+        return self.CMats[R]

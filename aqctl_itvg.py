@@ -1,47 +1,12 @@
 #!/usr/bin/env python3
+# Written by D. Reens; 
 
-# Written by J. Stuart; based on the Novatech 409B Controller; thanks, Joe!
+import acquisition
 
-import argparse, logging, sys, os
-import json
 from power_plant import PowerPlant
-#from artiq.protocols.pc_rpc import simple_server_loop
-from sipyco.pc_rpc import simple_server_loop
-from sipyco import common_args
-#from artiq.tools import *
 
-logger = logging.getLogger(__name__)
+aqctl = acquisition.Controller(
+    driver=PowerPlant, 
+    descrip="Ion Trap Voltage Generation")
 
-def get_argparser():
-
-    parser = argparse.ArgumentParser(
-        description="ARTIQ controller for ITVG (Voltage Generator)",
-    )
-    common_args.simple_network_args(parser, 3278)
-
-    parser.add_argument(
-        "--name",
-        help="Experiment to run ITVG NDSP on.",
-    )
-
-    common_args.verbosity_args(parser)
-    return parser
-
-def main():
-
-    record = dict()
-
-    args = get_argparser().parse_args()
-    #init_logger(args)
-    common_args.init_logger_from_args(args)
-
-    dev = PowerPlant()
-
-    try:
-        simple_server_loop(
-            {args.name: dev}, common_args.bind_address_from_args(args), args.port)
-    finally:
-        dev.close()
-
-if __name__ == "__main__":
-    main()
+aqctl.main()

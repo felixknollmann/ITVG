@@ -6,42 +6,47 @@
 # 5. determine radial frequencies including pseudopotential.
 # 6. compute constraints or voltages corresponding to desired frequencies, tilts.
 
-from  ElectricBoogaloo import ElectricBoogaloo
+from  ElectricBoogaloo import VoltageCalculator
+from VoltageGenerator import VoltageGenerator
 import json
 
 class PowerPlant():
     
     def __init__(self):
-        self.args_cache = set() #might not need we'll see
-        self.inst_lookup = dict()
+        self.generators = {}
+        self.calculators = {}
 
-    def generate(self, json_str):
+        self.hasSession = False
 
-        #json_str = str(json.load(open(arg_path)))
-        
-        json_obj = json.loads(json_str)
-        
-        if json_str in self.args_cache:
-            print("ITVG object with those arguments already instantiated... returning from the cache.")
-            return self.inst_lookup[json_str]
+    def define_session(self, alias = 'lincoln-standard', gridfilePath = '', scale=1e-6, order=2, fit_ranges=(5,10,5),
+                       map='default'):
+        if gridfilePath == '':
+            myCompName = os.environ['COMPUTERNAME']
+            if myCompName.endswith('MITLL'):
+                if os.name == 'nt':
+                    gridfilePath = 'N:\\Programs\\Ions Share\\TrapFiles\\LL Standard Traps\\GridFiles'
+                elif os.name == 'posix':
+                    gridfilePath = '/home/ions/Documents/quanta-ndsp/ITVG/gridfiles/AngleTrap'
+            else:
+                print('no default grid path specified for voltage NDSPs on this machine.')
+                return
 
-
+        if (gridfilePath,scale,order,fit_ranges) in self.generators.keys():
+            thisGen = self.generators[(gridfilePath,scale,order,fit_ranges)]
         else:
-            print("No preexisting ITVG object found with these arguments... instantiating a new one.") 
-            new_inst = ElectricBoogaloo(json_obj)
-            
-            #store away
-            self.inst_lookup[json_str] = new_inst
-            self.args_cache.add(json_str)
+            thisGen = VoltageGenerator(grid_path=gridfilePath, scale=scale, fit_ranges=fit_ranges, order=order)
+            self.generators[(gridfilePath,scale,order,fit_ranges)] = thisGen
 
-            return new_inst
+        if alias in self.calculators:
+            if self.calculators[alias].generator != thisGen:
+                print(f'The alias {alias} is already associated with a calculator whose settings may be different.'
+                      ' Using the original calculator.')
+        else:
+            self.calculators[alias] = VoltageCalculator(thisGen,map)
 
-    def get_voltages(self, json_str, R, trap_freq, shims, T, readout):
-        itvg_obj = self.generate(json_str)
-        return itvg_obj.get_voltages(R, trap_freq, shims, T, readout)
-    
-    def get_args_cache(self):
-        return self.args_cache
+        if not self.hasSession:
+            for methodName in dir(self.calculators[alias]):
+                setattr(self,methodName,lambda namestr,*args,**kw_args:self.calculators[namestr](*args,**kw_args))
 
     def close(self):
         pass
