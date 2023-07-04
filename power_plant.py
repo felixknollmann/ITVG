@@ -48,7 +48,10 @@ class PowerPlant():
             for methodName in dir(self.calculators[alias]):
                 setattr(self,methodName,lambda namestr,*args,**kw_args:self.calculators[namestr](*args,**kw_args))
 
-    def close(self):
+    def _close(self):
+        pass
+
+    def start(self):
         pass
 
 

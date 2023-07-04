@@ -60,7 +60,7 @@ class VoltageCalculator():
 
 
 
-        constraints = [[('x', s[0]), ('y', s[1]), ('z', s[2]), ('xx',xx) ('xy', 0), ('xz', xz), ('yy', yy), ('yz', 0)] for s in shims]
+        constraints = [[('x', s[0]), ('y', s[1]), ('z', s[2]), ('xx',xx), ('xy', 0), ('xz', xz), ('yy', yy), ('yz', 0)] for s in shims]
         constraints = self.sort_constraints(constraints)
             
         return self.get_voltages(R, constraints)

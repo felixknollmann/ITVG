@@ -11,6 +11,9 @@ import time
 from sipyco.pc_rpc import simple_server_loop
 from sipyco import common_args
 
+#from dummy.driver import DummyController
+
+
 
 if os.name=='nt':
 
@@ -28,7 +31,7 @@ elif os.name=='posix':
 class Controller:
 
     def __init__(self,
-                 driver=object(), 
+                 driver=object, 
                  ip=-1,
                  port=3274,
                  descrip="Generic Title Case NDSP Summary.",
@@ -40,7 +43,7 @@ class Controller:
             os.mkdir(logDir)
         self.logFile = join(logDir,logName)
         logging.basicConfig(filename=self.logFile, encoding='utf-8', level=logLevel, format='%(asctime)s %(message)s')
-        logging.info('Initiating log in aqctl_IG.py')
+        logging.info('Initiating log in acquisition.py')
 
         self.driver = driver
         self.descrip=descrip
@@ -86,9 +89,10 @@ class Controller:
     def main(self):
         logging.debug('In the main method of acquisition.py')
         args = self.get_argparser().parse_args()
-        common_args.init_logger_from_args(args)
+        #common_args.init_logger_from_args(args)
         dev = self.driver()
         dev.start()
+        logging.debug('os.name is '+os.name+'.')
         if os.name=='nt':
             icon_path = os.path.join(os.path.dirname(__file__), "ndsp.ico")
             shutdown_called = False
@@ -112,6 +116,7 @@ class Controller:
                             ("About", None, on_about))
 
             systray = SysTrayIcon(icon_path, self.descrip+' NDSP', menu_options, on_quit)
+            logging.debug('Starting systray')
             systray.start()
 
         try:
