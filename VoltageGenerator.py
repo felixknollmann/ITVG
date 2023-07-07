@@ -10,29 +10,68 @@ from os.path import join
 import time
 import pickle
 import statistics
+import collections
+import logging
 
 import numpy as np
 import numpy.linalg as la
 from scipy.interpolate import RegularGridInterpolator
 
 class VoltageGenerator():
-
+    """
+    Voltage Generator manages grid file imports, interpolating them,
+    and manages the relationship between electrode voltages and taylor
+    expansion coefficients about points of interest.
+    
+    Unlike earlier versions, the VoltageGenerator has been paired down
+    to include only the essentials to this. Other classes can build more
+    complex or specific functions through inheritence or instantiation.
+    
+    In particular, nothing in this class should be specific to:
+     * A particular control voltage arrangement
+     * A tying together or grounding of certain electrodes
+     * The application of RF or its magnitude or frequency
+     * The ion for which voltages will be used
+     
+    Inheriting or instantiating methods or classes will be able to make
+    use of this class for these more specific functions simply by generating
+    a CMatrix (see generateCMatrixPoint) and eliminating/combining rows/columns
+    appropriately.
+    
+    Even pseudopotential calculations can be performed using the taylor
+    expansions of the RF electrode contained in said CMatrix, without any
+    need to directly import or interpolate electric field information.
+    """
     def __init__(self, grid_path, scale=1e-6, fit_ranges=[5,10,5], order=2):
+        """
+        grid_path must be specified.
+        
+        scale almost always 1e-6 for microns but other options supported.
+        
+        fit_ranges specifies how far away from a target point should be
+        including when fitting taylor coefficients.
+        
+        order gives the taylor order for fitting. Second order should be
+        sufficient unless splitting/joining are necessary. In this case
+        fourth order will be required.
+        """
         self.scale = scale
         self.fit_ranges=fit_ranges
         self.grid_path = grid_path
         self.order = order
 
         self.CMats = {}
-
+        
+        # Thanks to caching of interpolators, this almost always runs in under a few seconds.
         import_start_time = time.time()
-        self.import_unit_potentials(self.grid_path, self.scale)
+        self.import_unit_potentials()
         print("Done in {:.2f} s".format(time.time() - import_start_time))
 
+        # Considering sorting this?
         self.electrodes = list(self.unit_potentials.keys())
         self.elNum = len(self.electrodes)
 
-    def import_unit_potentials(self, path):
+    def import_unit_potentials(self):
         """
         Import specified grid files. Return interpolators for each electrode
         giving the electric potential when 1V is applied and others grounded.
@@ -51,12 +90,11 @@ class VoltageGenerator():
         Rows must be sorted first by z, then y, then finally x
         (all in ascending order). TODO check if this is true.
         """
-
-        allFiles = os.listdir(path)
+        allFiles = os.listdir(self.grid_path)
 
         # Import pickled version if this has been done before!
         if 'savefields.dat' in allFiles:
-            pickleFile = join(path,'savefields.dat')
+            pickleFile = join(self.grid_path,'savefields.dat')
             with open(pickleFile,'rb') as f:
                 print('using previous import in this path')
                 self.unit_potentials, self.spaces = pickle.load(f)
@@ -68,9 +106,13 @@ class VoltageGenerator():
                 s = s[:-1]
             return s
 
+        # Strip digits off of the gridfiles, get stub assuming grid files are the
+        # the statistically most prevalent member of the directory.
         allFileStubs = [stripdigits(f.split('.')[0]) for f in allFiles]
         sharedStub = statistics.mode(allFileStubs)
         allGridFiles = [f for f in allFiles if f.startswith(sharedStub)]
+        
+        # These are all of the electrode numbers for which grid files exist.
         GridNumbers = [int(gf.lstrip(sharedStub).split('.')[0]) for gf in allGridFiles]
 
         # Sanity Checks
@@ -83,9 +125,9 @@ class VoltageGenerator():
 
         # Use this to study lattice spacing of the grid files
         def get_spaces(lattice_data):
-            unique_lattice_data = [set(lattice_data[:,i]) for i in range(3)]
-            spaces = np.array([np.linspace(min(u),max(u),len(u)) for u in unique_lattice_data])
-            dimensions = [len(u) for u in unique_lattice_data]
+            unique_ldata = [set(lattice_data[:,i]) for i in range(3)]
+            spaces = [np.linspace(min(u),max(u),len(u)) for u in unique_ldata]
+            dimensions = [len(u) for u in unique_ldata]
             return spaces,dimensions
 
         interpolators = {}
@@ -94,26 +136,32 @@ class VoltageGenerator():
         for fname,electrode_num in zip(allGridFiles,GridNumbers):
             print(electrode_num, end = " ")
 
-            full_path = os.path.join(path, fname)
+            full_path = os.path.join(self.grid_path, fname)
             with open(full_path, 'r') as f:
                 csv_data = csv.reader(f, delimiter='\t')
                 grid_file_data = np.array(list(csv_data), dtype=np.float32)
                 potential_arr = grid_file_data[:, 0:4].copy()
 
                 spaces, dimensions = get_spaces(grid_file_data)
+                
+                # Unless its our first pass, make sure grid file spacing same for all grid files.
                 if spaces_known:
-                    if not (self.spaces, self.dimensions)==(spaces,dimensions):
+                    if any([(s1!=s2).any() for (s1,s2) in zip(spaces, self.spaces)]):
                         raise ValueError(f'Grid file #{electrode_num} has different lattice spacing than others.')
                 else:
                     self.spaces,self.dimensions = spaces, dimensions
                     spaces_known = True
 
+                # Setup the interpolators.
                 interp_data = potential_arr[:, 3].reshape(dimensions, order='F')
                 interpolator = RegularGridInterpolator(spaces, interp_data)
                 interpolators[electrode_num] = interpolator
-
-        self.unit_potentials = interpolators        
-        with open(join(path,'savefields.dat'),'wb') as f:
+        
+        self.unit_potentials = interpolators
+        
+        # pickle the results for next time. 
+        # pickle is python's compact and general object to file caching system.    
+        with open(join(self.grid_path,'savefields.dat'),'wb') as f:
             pickle.dump((interpolators,spaces),f)
 
     def cartesian_product_ysort(self,xpts, ypts, zpts):
@@ -130,7 +178,16 @@ class VoltageGenerator():
         """
         Evaluate basis functions (typically bivariate
         monomials like f(x,y,z) = xy) on some set of 3D coordinates.
-
+        
+        Previously this was accomplished with a cleverly defined dictionary
+        of python lambda functions taking a point x,y,z as input and 
+        returning the desired monomial.
+        
+        In this incarnation, I instead perform tensor contraction and tensor
+        multiplication with appropriately defined tensors to more efficiently
+        perform this function, eliminating costly reshape calls on large
+        multivariate tensors.
+        
         Parameters
         ----------
         positions : array_like, shape (k1, k2, ..., kn, 3)
@@ -138,44 +195,39 @@ class VoltageGenerator():
 
         Returns
         -------
-        f_tensor : ndarray, shape (k1, k2, ..., kn, #monomials)
+        full_tensor : ndarray, shape (k1, k2, ..., kn, #monomials)
             A correspondingly shaped tensor but most nested dim contains
-            all the basis functions (x,y,z,xx,xy,xz,...)
+            all the basis functions (x,y,z,xx,xy,xz,...) evaluated at the
+            points specified in positions.
         """
+        
         shape3D = list(np.shape(positions))
         shape3D[-1] = 1
         full_tensor = np.full(shape3D,1)
+        
+        # One tensor operation performed for each order. (tensor contraction is linear)
         for o in range(1,self.order+1):
+            
+            # Build up arrays of each possible combination of x,y, and z.
+            # combos_with_replacement is like the mathematically defined
+            # notion of a combination, but allows duplicates (xx, yy, etc).
             a = itertools.combinations_with_replacement([[1,0,0],[0,1,0],[0,0,1]],o)
+            
+            # itertools gives back tuples, this lists them back out.
             aa = np.array([list(i) for i in a])
+            
+            # This transposition and contraction achieves the evaluation of all
+            # the order one monomials on all the positions
             aa = np.moveaxis(aa,0,-1)
             contract = np.tensordot(positions,aa,axes=([-1],[1]))
+            
+            # And here we multiply the order ones by each other along axis 1 with length o
+            # to get order o terms.
             multiply = np.prod(contract,axis=1)
+            
             full_tensor = np.concatenate((full_tensor,multiply),-1)
                 
         return full_tensor
-
-    def compute_potential(self, points, electrode):
-        """
-        Evaluate the electric potential at specified points given
-        specified electrode voltages.
-
-        Parameters
-        ----------
-        points : array_like, shape (3,) or (N, 3)
-            The points at which to evaluate the potential function.
-        electrode : number of electrode to charge up to 1 V.
-
-        Returns
-        -------
-        potential : ndarray
-            1D array giving electric potential at the specified points.
-        """
-        points_arr = np.array(points).reshape(-1, 3)
-
-        if len(points_arr.shape) > 2:
-            raise ValueError("`points` not a shape ")
-        return self.unit_potentials[electrode](points_arr)
 
     def get_electrode_coefficients(self, electrode, R):
         """
@@ -213,7 +265,7 @@ class VoltageGenerator():
         # cartesian product, but sorted first by y, then z, then x.
         lattice_points = self.cartesian_product_ysort(xpts, ypts, zpts)
         pot = self.unit_potentials[electrode](lattice_points)
-        pot = self.compute_potential(lattice_points, electrode)  # This is a 1D list
+        #pot = self.compute_potential(lattice_points, electrode)  # This is a 1D list
 
         # Most expensive functions here until return: 
         f_matrix_transpose = self.evaluate_f_vector(lattice_points - r)
@@ -226,7 +278,22 @@ class VoltageGenerator():
     def generateCMatrixPoint(self, R):
         """
         Given a single point R, returns a matrix C which maps voltages to taylor coefficients there.
+        Caches to self.CMats, so only one computation per call for a given point R.
+        
+        R should be a tuple of three integers or floats, but this method will tolerate any nested
+        iterable that flattens to length three.
         """
+        # Flatten R just in case
+        def flatten(x): 
+            if not isinstance(x,collections.abc.Iterable):
+                return [x]
+            return [a for i in x for a in flatten(i)]
+        R = tuple(flatten(R))
+        
+        # 
+        if len(R)!=3:
+            raise ValueError('R sent to generateCMatrixPoint must be a length three position tuple.')
+            
         if not R in self.CMats.keys():
             for i, el in enumerate(self.electrodes):
                 A = self.get_electrode_coefficients(el,R)
