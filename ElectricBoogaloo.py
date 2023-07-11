@@ -42,7 +42,7 @@ class VoltageCalculator():
     between electrode voltages and taylor coefficients.
     """
 
-    def __init__(self,generator=None,map='default',):
+    def __init__(self,generator=None,map='default', rf_electrodes=[], rf_voltage=0, rf_frequency=0, ion=''):
         if generator==None:
             self.generator = vg.VoltageGenerator('N:\\Programs\\Ions Share\\TrapFiles\\LL Standard Traps\\GridFiles')
         else:
@@ -52,8 +52,16 @@ class VoltageCalculator():
                    if i!=max(self.generator.electrodes)}
         self.specify_mapping(map)
         self.fixed = {}
+        self.rf_electrodes = rf_electrodes
+        self.rf_voltage = rf_voltage
+        self.rf_frequency = rf_frequency
+        self.ion = ion
+        if ion!='':
+            self.mass = self.massFromIon(ion)
+        else:
+            self.mass = 0
 
-    def get_standard_voltages(self, R=[(0,0,50)], trap_freq=1.3e6, shims=[(0,0,0)], angle=30, ion='Sr88'):
+    def get_standard_voltages(self, R=[(0,0,50)], trap_freq=1.3e6, shims=[(0,0,0)], angle=30, ion=''):
         """
         Returns voltages under standard preferences regarding the taylor expansion 
         of the potential in the vicinity of the ion. These include: 
@@ -62,20 +70,23 @@ class VoltageCalculator():
           *  same settings at all points for multiple wells.
         
         Can request by trap frequency in Hz, set angle in degrees, ion by string 
-        such as 'Sr88' or 'Ca40'.
-          
+        such as 'Sr88' or 'Ca40'. Ion can also be prespecified at initialization.
         """
+        if ion=='':
+            if self.mass!=0:
+                mass = self.mass
+            else:
+                mass = self.massFromIon('sr88')
+                logging.warning('No Ion specified, assuming mass of Sr88.')
+        else:
+            mass = self.massFromIon(ion)
+        
         if type(R[0])==type(3):
             R = [R]
         if type(shims[0])==type(0):
             shims = [shims]
         while len(shims)<len(R):
             shims += [shims[-1]]
-        match ion:
-            case 'Sr88':
-                mass = 87.90561 * 1.660539e-27
-            case 'Ca40':
-                mass = 39.96259 * 1.660539e-27
         yy = 0.5 * mass * (2 * np.pi * trap_freq)**2 * (1e-6)**2 / 1.602177e-19
         xx, zz = -4 * yy, 3 * yy
         xx, xz, zz = self.rotate_coeffs(angle*np.pi/180,xx,0,zz)
@@ -196,7 +207,7 @@ class VoltageCalculator():
         coeffVals = C.dot(voltages)
         return {k:v for k,v in zip(coeffs,coeffVals)}
     
-    def get_trap_frequency(self, R, voltages, rf_electrodes, rf_voltage, rf_frequency, mass):
+    def get_trap_frequency(self, R, voltages, rf_electrodes=[], rf_voltage=0, rf_frequency=0, ion=''):
         """
         This function takes the pseudopotential into account and uses it to compute the
         expected trapping frequencies. I'm modeling off of previous functions in ITVG,
@@ -233,9 +244,20 @@ class VoltageCalculator():
             / (4 * mass * rf_omega**2) \
             * 1/scale**2
         """
+        # Get variables from args or else from class or else error
+        defaults = [[],0,0,'']
+        args = ['rf_electrodes','rf_voltage','rf_frequency','ion']
+        for arg,dft in zip(args,defaults):
+            if locals()[arg]!=dft:
+                setattr(self,arg,locals()[arg])
+            elif getattr(self,arg)==dft:
+                raise ValueError(f'Parameter {arg} not specified on initialization or on call to get_trap_frequency.')
+                
+        # Assign mass if not already
+        mass = self.massFromIon(self.ion)
         
         # We need the taylor coefficients of the RF electrode near R.
-        matrixCols = [self.generator.electrodes.index(rf) for rf in rf_electrodes]
+        matrixCols = [self.generator.electrodes.index(rf) for rf in self.rf_electrodes]
         coeffs = np.sum(self.generator.generateCMatrixPoint(R)[:,matrixCols],1)
         
         # Now we want the curvature of the pseudopotential.
@@ -245,7 +267,7 @@ class VoltageCalculator():
         # in some pretty way, so I did it by hand and then coded it up
         # as concisely as I could.
         vxx,vxy,vxz,vyy,vyz,vzz = tuple(coeffs[4:10])
-        dotsum = lambda x:sum([i*i for i in x])
+        dotsum = lambda x:sum(i*i for i in x)
         xx = dotsum([vxx,vxy,vxz])
         yy = dotsum([vxy,vyy,vyz])
         zz = dotsum([vxz,vyz,vzz])
@@ -254,15 +276,14 @@ class VoltageCalculator():
         xz = prodsum([vxx,vxy,vxz],[vxz,vyz,vzz])
         yz = prodsum([vxy,vyy,vyz],[vxz,vyz,vzz])
         pseudoCoeffs = np.array([xx,xy,xz,yy,yz,zz])
-        pseudoCoeffs *= rf_voltage**2 * 1.602e-19 / (4 * mass * rf_frequency**2 * self.generator.scale**2)
+        pseudoCoeffs *= self.rf_voltage**2 * 1.602e-19 / (8 * mass * (self.rf_frequency)**2 * self.generator.scale**2)
         
         # Next we want to add this to the DC potential, solve the Hessian,
         # and grab the eigenvectors.
         coeffStrs = ['xx','xy','xz','yy','yz','zz']
         dcCoeffs = self.get_coefficients(voltages,coeffStrs)
-        for i,c in enumerate(coeffStrs):
-            locals()[c]+=dcCoeffs[i]
-        hesh = np.array([[xx,xy,xz],[xy,yy,yz],[xz,yz,zz]])
+        combined = pseudoCoeffs + np.array([dcCoeffs[c] for c in coeffStrs])
+        hesh = combined[[[0,1,2],[1,3,4],[2,4,5]]]
         eigVals = np.linalg.eig(hesh)[0]
         
         # These are in joules or something, get to frequency.
@@ -418,12 +439,38 @@ class VoltageCalculator():
                 constraintVec += [constraint[1]]
         
         return reduceColumns[converted], constraintVec
+    
+    def massFromIon(self,ion):
+        """
+        Get the mass for an ion specified as a string of form "XXNNN"
+        where XX is the periodic table abreviation of the ion and NNN 
+        is its isotope mass number.
+        
+        Assumes singly ionized case, accounts for electron mass.
+        Ionization energy not significant, typically of order <1e-8 amu.
+        """
+        amu = 1.66053904e-27  # in kg
+        massELEC = 5.485799e-4 # in amu
+        match ion.lower():
+            case 'be9':
+                mass = 9.01218
+            case 'ca40':
+                mass = 39.96259
+            case 'sr88':
+                mass = 87.90561
+            case 'ba138':
+                mass = 137.90525
+            case 'yb171':
+                mass = 170.93632 
+        mass -= massELEC
+        mass *= amu
+        return mass
+
                 
-'''
 E = VoltageCalculator()
 v1 = E.get_voltages()
 E.specify_fixed_voltages({16:-24})
 v2 = E.get_voltages()
 v3 = {k:i-j for k,i,j in zip(v1.keys(),v1.values(),v2.values())}
 E.get_coefficients(v3)
-'''
+E.get_trap_frequency((0,0,50),v1,[21],50,37e6,'sr88')
