@@ -14,9 +14,6 @@ from test_data import cases
 
 
 
-ELEM_CHARGE = 1.602e-19  # in coulombs
-amu = 1.66053904e-27  # in kg
-EPSILON = 1e-15
 
 # Generate a function map specifying the ordering of basis functions.
 # These basis functions are used in the computation of directional
@@ -27,11 +24,29 @@ allcoeffs = [(a+b+c+d).replace('w','') for a,b,c,d
 function_map = lambda c:allcoeffs.index(c)
 
 def sort_constraints(cons):
+    """
+    Sorts constraints takes an array of constraint arrays for each taylor expansion point.
+    Each constraint array contains constraint tuples.
+    Each constraint tuple is of the form ('www',val) where 'www' is a taylor monomial
+    consisting of products of x,y, or z, and val is the magnitude of the constraint in
+    units of Volts/m^N/scale^N where N is the length of 'www'.
+    
+    This function sorts the constraints into the order expected internally by the matrix
+    manipulation linear algebra machinery which supports voltage generation.
+    
+    It also sorts the constraint strings so that monomials specified as 'yx' become 'xy'.
+    """
     if isinstance(cons[0][0],type('')):
         cons = [cons]
     newcons = []
+    
     for c in cons:
-        newcons.append(sorted(c,key=lambda x:str(len(x[0]))+x[0]))
+        cs = [(''.join(sorted(s)),v) for s,v in c]
+        monomialsOnly = [s[0] for s in cs]
+        if len(monomialsOnly)!=len(set(monomialsOnly)):
+            logging.exception('Repeated Constraints found!')
+            raise ValueError('Repeated Constraint Found.')
+        newcons.append(sorted(cs,key=lambda x:str(len(x[0]))+x[0]))
     return newcons
 
 
@@ -42,44 +57,36 @@ class VoltageCalculator():
     between electrode voltages and taylor coefficients.
     """
 
-    def __init__(self,generator=None,map='default', rf_electrodes=[], rf_voltage=0, rf_frequency=0, ion=''):
+    def __init__(self,generator=None,map='default', rf={'RF':(0,0)}, ion=''):
         if generator==None:
-            self.generator = vg.VoltageGenerator('N:\\Programs\\Ions Share\\TrapFiles\\LL Standard Traps\\GridFiles')
+            self.generator = vg.VoltageGenerator(r'N:\Programs\Ions Share\TrapFiles\LL Standard Traps\GridFiles')
         else:
             self.generator = generator
         if map=='default':
-            map = {i:[i] for i in self.generator.electrodes 
-                   if i!=max(self.generator.electrodes)}
-        self.specify_mapping(map)
-        self.fixed = {}
-        self.rf_electrodes = rf_electrodes
-        self.rf_voltage = rf_voltage
-        self.rf_frequency = rf_frequency
-        self.ion = ion
-        if ion!='':
-            self.mass = self.massFromIon(ion)
-        else:
-            self.mass = 0
+            map = {i:[i] for i in self.generator.electrodes}
+            I = max(self.generator.electrodes)
+            map.pop(I)
+            map['RF'] = [I]
+        self.specify_mapping(map,rf=rf)
 
-    def get_standard_voltages(self, R=[(0,0,50)], trap_freq=1.3e6, shims=[(0,0,0)], angle=30, ion=''):
+        self.ion = ion
+
+    def get_standard_voltages(self, R=[(0,0,50)], trap_freq=1.3, radial_sep=3.5, shims=[(0,0,0)], angle=30, ion=''):
         """
         Returns voltages under standard preferences regarding the taylor expansion 
         of the potential in the vicinity of the ion. These include: 
           *  alignment with the pseudopoential y-axis (xy=xz=0), 
-          *  degeneracy breaking in the radial directions (xx=-4yy, zz=3yy), 
+          *  degeneracy breaking in the radial directions (xx=-4yy, zz=3yy for radial_sep=3.5),
+          *  yy term corresponding to an axial trap frequency defaulting to 1.3 MHz. 
+          *  rotation angle of axes about the pseudopotential y-axis defaulting to 30 degrees.
+          *  assumed mass for frequency calculation of Sr88 mass or another ion (see massFromIon)
           *  same settings at all points for multiple wells.
-        
-        Can request by trap frequency in Hz, set angle in degrees, ion by string 
-        such as 'Sr88' or 'Ca40'. Ion can also be prespecified at initialization.
         """
-        if ion=='':
-            if self.mass!=0:
-                mass = self.mass
-            else:
-                mass = self.massFromIon('sr88')
-                logging.warning('No Ion specified, assuming mass of Sr88.')
-        else:
-            mass = self.massFromIon(ion)
+        # Assign mass or use already specified mass.
+        mass = self.massFromIon(ion)
+            
+        # elementary charge in coulombs
+        Q = 1.602177e-19  
         
         if type(R[0])==type(3):
             R = [R]
@@ -87,8 +94,8 @@ class VoltageCalculator():
             shims = [shims]
         while len(shims)<len(R):
             shims += [shims[-1]]
-        yy = 0.5 * mass * (2 * np.pi * trap_freq)**2 * (1e-6)**2 / 1.602177e-19
-        xx, zz = -4 * yy, 3 * yy
+        yy = 0.5 * mass * (2 * np.pi * 1e6 * trap_freq)**2 * (1e-6)**2 / Q
+        xx, zz = -yy*(radial_sep+1/2), yy*(radial_sep-1/2)
         xx, xz, zz = self.rotate_coeffs(angle*np.pi/180,xx,0,zz)
 
         constraints = [[('x', s[0]), ('y', s[1]), ('z', s[2]), ('xx',xx), ('xy', 0), ('xz', xz), ('yy', yy), ('yz', 0)] for s in shims]
@@ -207,57 +214,50 @@ class VoltageCalculator():
         coeffVals = C.dot(voltages)
         return {k:v for k,v in zip(coeffs,coeffVals)}
     
-    def get_trap_frequency(self, R, voltages, rf_electrodes=[], rf_voltage=0, rf_frequency=0, ion=''):
+    def get_trap_frequency(self, R, voltages, rf={'RF':(0,0)}, ion=''):
         """
         This function takes the pseudopotential into account and uses it to compute the
-        expected trapping frequencies. I'm modeling off of previous functions in ITVG,
-        but introducing the use of the taylor expansion for the RF for the first time.
+        expected trapping frequencies. There's an extra factor of 2 in here that I don't
+        fully understand, but it gives radial frequencies that agree with simultaneous 
+        measurements on COTIAC of radial frequency and RF voltage.
         
-        def compute_pseudopot(e_field_arr, v_rf, mass, rf_omega, scale):
-        """"""
-        Compute the pseudopotential at N points given the electric field
-        produced by 1 Vdc on the electrode at those same points.
-        Parameters
-        ----------
-        e_field_arr : array_like, shape (N, 3)
-            electric field per unit voltage on rf electrode, at N points.
-            In units of ( V / (scale * m) ) / V = 1/(scale * m).
-            (e.g. for scale = 1e-6, this is 1/um.)
-        v_rf : number
-            rf amplitude, in volts
-        mass : number
-            ion mass, in kg
-        rf_omega : number
-            rf angular frequency
-        scale : number
-            length unit used for e_field_arr, in meters
-        Returns
-        -------
-        pseudopot_arr : ndarray, shape (N,)
-            pseudopotential in volts at those N points.
-        """"""
-        e_field_ndarr = np.array(e_field_arr)
-        e_field_squared_arr = np.sum(e_field_ndarr**2, axis=1)
-
-        # phi_pseudo = q E^2 / (4 m omega_rf^2)
-        return ELEM_CHARGE * (e_field_squared_arr * v_rf**2) \
-            / (4 * mass * rf_omega**2) \
-            * 1/scale**2
+        Rf parameters may already be specified in specify_mapping or specify_rf_voltages.
+        Otherwise, they can be passed directly here as arguments.
+        rf_frequency should be a natural frequency in MHz.
+        rf_voltage should be the amplitude of the rf_voltage, 
+            i.e. the peak instantaneous voltage relative to ground.
+        rf_electrodes is a list of ITVG electrodes corresponding
+            to the electrodes on which RF is applied.
         """
         # Get variables from args or else from class or else error
-        defaults = [[],0,0,'']
-        args = ['rf_electrodes','rf_voltage','rf_frequency','ion']
-        for arg,dft in zip(args,defaults):
-            if locals()[arg]!=dft:
-                setattr(self,arg,locals()[arg])
-            elif getattr(self,arg)==dft:
-                raise ValueError(f'Parameter {arg} not specified on initialization or on call to get_trap_frequency.')
-                
-        # Assign mass if not already
-        mass = self.massFromIon(self.ion)
+        if rf=={'RF':(0,0)}:
+            if self.rf==rf:
+                logging.exception('RF parameters not yet specified.')
+                raise ValueError('RF parameters not yet specified.')
+            else:
+                rf = self.rf
+        elif self.rf!=rf:
+            if self.rf!={'RF':(0,0)}:
+                logging.warning('RF Args to get_trap_frequency different than previously stored. Overwriting.')
+            self.specify_rf_voltages(rf)            
         
-        # We need the taylor coefficients of the RF electrode near R.
-        matrixCols = [self.generator.electrodes.index(rf) for rf in self.rf_electrodes]
+        # Get RF parameters:
+        RFvoltage, RFfreq = list(rf.values())[0]
+        RFfreq *= 1e6
+        if len(set(rf.values()))>1:
+            logging.warning('Trap frequency computation only supports one RF voltage, frequency tuple.'
+                            f'Using RF voltage of {RFvoltage} V and frequency of {RFfreq} MHz.')
+            
+        # Assign mass or use already specified mass.
+        mass = self.massFromIon(ion)
+        
+        # elementary charge in coulombs
+        Q = 1.602177e-19  
+        
+        # We need the taylor coefficients of the RF electrode(s) near R.
+        matrixCols = []
+        for rfk in rf.keys():
+            matrixCols += [self.generator.electrodes.index(rfki) for rfki in self.map[rfk]]
         coeffs = np.sum(self.generator.generateCMatrixPoint(R)[:,matrixCols],1)
         
         # Now we want the curvature of the pseudopotential.
@@ -267,16 +267,15 @@ class VoltageCalculator():
         # in some pretty way, so I did it by hand and then coded it up
         # as concisely as I could.
         vxx,vxy,vxz,vyy,vyz,vzz = tuple(coeffs[4:10])
-        dotsum = lambda x:sum(i*i for i in x)
-        xx = dotsum([vxx,vxy,vxz])
-        yy = dotsum([vxy,vyy,vyz])
-        zz = dotsum([vxz,vyz,vzz])
         prodsum = lambda y,z:sum(2*a*b for a,b in zip(y,z))
+        xx = prodsum([vxx,vxy,vxz],[vxx,vxy,vxz])
+        yy = prodsum([vxy,vyy,vyz],[vxy,vyy,vyz])
+        zz = prodsum([vxz,vyz,vzz],[vxz,vyz,vzz])
         xy = prodsum([vxx,vxy,vxz],[vxy,vyy,vyz])
         xz = prodsum([vxx,vxy,vxz],[vxz,vyz,vzz])
         yz = prodsum([vxy,vyy,vyz],[vxz,vyz,vzz])
         pseudoCoeffs = np.array([xx,xy,xz,yy,yz,zz])
-        pseudoCoeffs *= self.rf_voltage**2 * 1.602e-19 / (8 * mass * (self.rf_frequency)**2 * self.generator.scale**2)
+        pseudoCoeffs *= 2 * RFvoltage**2 * Q / (4 * mass * (2*np.pi*RFfreq)**2 * self.generator.scale**2)
         
         # Next we want to add this to the DC potential, solve the Hessian,
         # and grab the eigenvectors.
@@ -287,10 +286,13 @@ class VoltageCalculator():
         eigVals = np.linalg.eig(hesh)[0]
         
         # These are in joules or something, get to frequency.
-        freqs = np.sqrt(eigVals * 1.602177e-19 / (0.5*mass)) / (2*np.pi) / self.generator.scale
-        return freqs        
+        freqs = np.sqrt(eigVals * Q / (0.5*mass)) / (2*np.pi) / self.generator.scale
         
-    def specify_mapping(self, map):
+        # convert to MHz
+        freqs *= 1e-6
+        return freqs
+        
+    def specify_mapping(self, map, fixed={}, rf={}):
         """
         Specify a mapping of control voltage labels to ITVG electrodes.
         
@@ -319,21 +321,34 @@ class VoltageCalculator():
         a dictionary mapping control voltage labels to voltages. Any tuple
         keys will be unpacked in the returned dictionary.
         
-        It is also possible to specify that a  list with the same ordering 
+        It is also possible to specify that a list with the same ordering 
         used to define keys in the mapping be returned, see get_voltages.
 
         When a user requests coefficients corresponding to some voltages,
         the voltages will also be interpreted according to this map.
+        
+        A user may also specify some of the voltages to be fixed, as a
+        dictionary with the keys of the fixed control voltages and the
+        values to which they are fixed, in units of Volts.
+        
+        A user may also specify some of the electrodes to be for applying
+        RF, as a dictinoary with the keys of those control voltages and
+        a tuple of (amplitude,frequency) as values.
         """
         self.map = map.copy()
         self.voltageNum = len(self.map.keys())
         self.mapMatrix = np.zeros((self.generator.elNum,self.voltageNum))
         for i,tied in enumerate(self.map):
             for t in self.map[tied]:
-                self.mapMatrix[t,i] = 1
+                tind = self.generator.electrodes.index(t)
+                self.mapMatrix[tind,i] = 1
         if any(np.sum(self.mapMatrix,1))>1:
             raise ValueError('Electrode mapped to multiple Voltages')
-
+        if len(fixed)>0:
+            self.specify_fixed_voltages(fixed)
+        if len(rf)>0:
+            self.specify_rf_voltages(rf)
+            
     def specify_mapping_aslist(self,maplist):
         """
         like specify_mapping, but the map can be specified as a list of tied
@@ -370,6 +385,34 @@ class VoltageCalculator():
                 logging.warning(f"Key '{k}' fixed to {fixed[k]} not found, ignoring.")
             else:
                 self.fixed[k] = v
+
+    def specify_rf_voltages(self,rf):
+        """
+        Specify electrodes to be used for the application of RF.
+        The specification is in the form of a dictionary mapping
+        the control voltages from the electrode map that are to
+        be used for RF to a tuple of RF amplitude and frequency.
+        
+        RF amplitude should be in Volts, and should represent half
+        of the peak to peak Voltage difference during the RF
+        waveform. Rf frequency should be the natural frequency
+        in units of MHz.
+        
+        For example {'RF1':(50,37),'RF2':(50,37)} would indicate that the 
+        electrodes corresponding to the control voltage keys 'RF1' and 
+        'RF2' in the electrode map are used for applying 50 Vp of RF at 37 MHz.
+        
+        Unless the RF control electrode has already been fixed to some
+        other value, it is assumed that no DC voltage may be assigned
+        to the RF control electrode, and so an entry is made in the
+        fixed voltage dictionary corresponding to this electrode.
+        """
+        self.rf = rf
+        if not hasattr(self,'fixed'):
+            self.fixed = {}
+        for k in self.rf.keys():
+            if k not in self.fixed:
+                self.fixed[k] = 0
 
     def rotate_coeffs(self, theta, aa, ab, bb):
         """
@@ -449,6 +492,20 @@ class VoltageCalculator():
         Assumes singly ionized case, accounts for electron mass.
         Ionization energy not significant, typically of order <1e-8 amu.
         """
+        if ion=='':
+            if self.ion=='':
+                logging.warning('No Ion specified, assigning Sr88 for this calculator.')
+                ion='Sr88'
+                self.ion = ion.lower()
+            else:
+                ion = self.ion
+        elif self.ion!=ion.lower():
+            if self.ion!='':
+                logging.warning(f'Ion "{ion}" specified to get_trap_frequency '
+                                f'different than previously stored: "{self.ion}". '
+                                'Overwriting.')
+            self.ion = ion.lower()
+
         amu = 1.66053904e-27  # in kg
         massELEC = 5.485799e-4 # in amu
         match ion.lower():
@@ -473,4 +530,4 @@ E.specify_fixed_voltages({16:-24})
 v2 = E.get_voltages()
 v3 = {k:i-j for k,i,j in zip(v1.keys(),v1.values(),v2.values())}
 E.get_coefficients(v3)
-E.get_trap_frequency((0,0,50),v1,[21],50,37e6,'sr88')
+out = E.get_trap_frequency((0,0,50),v1,{'RF':(50,37)},'sr88')
