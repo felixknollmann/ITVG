@@ -379,6 +379,11 @@ class VoltageCalculator():
         in the mapping dictionary (see specify_mapping) or they are ignored 
         and a warning is issued.
         """
+        if hasattr(self,'fixed'):
+            if fixed!=self.fixed:
+                logging.warning(f"Fixed voltages previously set. Overwriting.")
+            else:
+                return
         self.fixed = {}
         for k,v in fixed.items():
             if k not in self.map:
@@ -449,7 +454,7 @@ class VoltageCalculator():
         cons = sort_constraints(cons)
 
         # Start it with a row of zeros to prepare for vstacking.
-        C = np.zeros(len(self.generator.electrodes))
+        C = np.zeros(self.generator.elNum)
         
         # Stack matrices for each point of interest.
         for r in R:

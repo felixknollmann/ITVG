@@ -67,8 +67,8 @@ class VoltageGenerator():
         self.import_unit_potentials()
         print("Done in {:.2f} s".format(time.time() - import_start_time))
 
-        # Considering sorting this?
         self.electrodes = list(self.unit_potentials.keys())
+        self.electrodes.sort()
         self.elNum = len(self.electrodes)
 
     def import_unit_potentials(self):
@@ -299,6 +299,6 @@ class VoltageGenerator():
                 A = self.get_electrode_coefficients(el,R)
                 if i==0:
                     Cpt = np.zeros((self.elNum,len(A)))
-                Cpt[i] = self.get_electrode_coefficients(el, R)
+                Cpt[i] = A
             self.CMats[R] = Cpt.T
         return self.CMats[R]
