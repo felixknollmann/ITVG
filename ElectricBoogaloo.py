@@ -71,7 +71,7 @@ class VoltageCalculator():
 
         self.ion = ion
 
-    def get_standard_voltages(self, R=[(0,0,50)], trap_freq=1.3, radial_sep=3.5, shims=[(0,0,0)], angle=30, ion=''):
+    def get_standard_voltages(self, R=[(0,0,50)], trap_freq=1.3, radial_sep=3.5, shims=[(0,0,0)], angle=30, ion='',relax_yz=False):
         """
         Returns voltages under standard preferences regarding the taylor expansion 
         of the potential in the vicinity of the ion. These include: 
@@ -99,10 +99,13 @@ class VoltageCalculator():
         xx, xz, zz = self.rotate_coeffs(angle*np.pi/180,xx,0,zz)
 
         constraints = [[('x', s[0]), ('y', s[1]), ('z', s[2]), ('xx',xx), ('xy', 0), ('xz', xz), ('yy', yy), ('yz', 0)] for s in shims]
+        if relax_yz:
+            for c in constraints:
+                c.remove(('yz',0)) 
         constraints = sort_constraints(constraints)
             
         return self.get_voltages(R, constraints)
-
+    
     def get_voltages(self, R=[(0,0,50)], constraints=None, returnList = False):
         """
         Returns electrode voltages subject to various constraints on 

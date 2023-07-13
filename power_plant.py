@@ -88,10 +88,11 @@ class PowerPlant():
                 thisMethod = getattr(self.calculators[alias],methodName)
                 if not inspect.ismethod(thisMethod):
                     continue
-                args = str(inspect.signature(thisMethod))
-                justargs = args[1:-1]
+                sig = inspect.signature(thisMethod)
+                args = str(sig)[1:-1]
+                args_no_kw = str(tuple(sig.parameters.keys())).replace("'","")
                 #literal voodoo. Question it, and suffer the 4-hour debugging penalty for yourself.
-                tm = eval('lambda self,alias,'+justargs+':getattr(self.calculators[alias],"'+methodName+'")'+args)
+                tm = eval('lambda self,alias,'+args+':getattr(self.calculators[alias],"'+methodName+'")'+args_no_kw)
                 setattr(self,methodName,types.MethodType(tm,self))
                 thisDoc = getattr(self.calculators[alias],methodName).__func__.__doc__
                 if thisDoc == None:
