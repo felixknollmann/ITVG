@@ -1,9 +1,7 @@
-import json
 import logging
 import os
 import inspect
 import types
-import copy
 from pprint import pformat
 
 from  ElectricBoogaloo import VoltageCalculator
@@ -19,6 +17,10 @@ class PowerPlant():
     
     It's methods are made available across the network via the
     acquisition controller acqtl_itvg.py
+
+    It also ports methods from the various VoltageCalculators it
+    maintains internally and makes them available across the network
+    as well.
     '''
     def __init__(self):
         '''
@@ -82,21 +84,58 @@ class PowerPlant():
         # directly, but without having to hard-code a copy of all of them here in powerplant.
         # This will also allow methods to be seen with sipyco_rpctool list-method calls.
         if not self.hasSession:
+            # Go through everything named in the calculator object
             for methodName in dir(self.calculators[alias]):
+                # Skip anything private
                 if methodName[0]=='_':
                     continue
+                
+                # Get a reference to the actual thing
                 thisMethod = getattr(self.calculators[alias],methodName)
+
+                # Skip if it isn't a callable method
                 if not inspect.ismethod(thisMethod):
                     continue
+
+                # The signature specifies what args one calls it with
                 sig = inspect.signature(thisMethod)
+
+                # args will be a comma separated arg list NOT enclosed in parenthesis
+                # it will lack the initial 'self' keyword.
                 args = str(sig)[1:-1]
+
+                # args_no_kw will have kw arguments WITHOUT the '=default'
                 args_no_kw = str(tuple(sig.parameters.keys())).replace("'","")
-                #literal voodoo. Question it, and suffer the 4-hour debugging penalty for yourself.
+
+                # literal voodoo. Question it, and suffer the 4-hour debugging penalty for yourself.
+                # Just kidding. tm is a python anonymous function which takes the same args as
+                # the VoltageCalculator class method 'methodName', plus one more arg (alias).
+                # tm then looks in this class's calculator list for the one specified by 'alias'
+                # and evaluates it with the received parameters. For example, for methodName 
+                # specify_mapping, tm will be the following:
+                #
+                # tm = lambda self,alias,map, fixed={}, rf={}:getattr(self.calculators[alias],"specify_mapping")(map, fixed, rf)
+                #
+                # Note that the appended arg list has to lack the '=defaults' since its a function call not a function
+                # definition.
+                #
+                # I tried to avoid the eval call, but I couldn't get the methodName to be like fixed at this moment.
+                # It is technically possible (https://stackoverflow.com/questions/1409295/set-function-signature-in-python)
+                # But what I have here now is working.
                 tm = eval('lambda self,alias,'+args+':getattr(self.calculators[alias],"'+methodName+'")'+args_no_kw)
+
+                # Attach tm to this powerplant class. Note the types.MethodType function does
+                # the important work of making tm a BOUND method of this powerplant instance,
+                # so that external calls to tm will result in tm having access to THIS self
+                # without 'self' needing to get passed.
                 setattr(self,methodName,types.MethodType(tm,self))
+
+                # Pass along the docs as well, if present.
                 thisDoc = getattr(self.calculators[alias],methodName).__func__.__doc__
                 if thisDoc == None:
                     continue
+
+                # Append some info to the docs.
                 thisDoc += '\n\talias argument should be your session name. See define_session.\n'
                 getattr(self,methodName).__func__.__doc__ = thisDoc
             self.hasSession = True
@@ -109,15 +148,10 @@ class PowerPlant():
         """
         return pformat({k:v.generator.grid_path for k,v in self.calculators.items()})
 
+    # Expected by some acquisition controller machinery
     def _close(self):
         pass
 
     def start(self):
         pass
     
-    
-
-
-
-
-        
