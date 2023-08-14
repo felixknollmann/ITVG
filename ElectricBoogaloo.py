@@ -9,7 +9,7 @@ import logging
 
 from math import tan as tan
 import  VoltageGenerator as vg
-from test_data import cases
+# from test_data import cases
 
 
 
@@ -59,7 +59,8 @@ class VoltageCalculator():
 
     def __init__(self,generator=None,map='default', rf={'RF':(0,0)}, ion=''):
         if generator==None:
-            self.generator = vg.VoltageGenerator(r'N:\Programs\Ions Share\TrapFiles\LL Standard Traps\GridFiles')
+            # self.generator = vg.VoltageGenerator(r'N:\Programs\Ions Share\TrapFiles\LL Standard Traps\GridFiles')
+            self.generator = vg.VoltageGenerator(r'/home/quanta/Documents/github/ITVG/gridfiles/CMRGDS')
         else:
             self.generator = generator
         if map=='default':
@@ -289,6 +290,10 @@ class VoltageCalculator():
         eigVals = np.linalg.eig(hesh)[0]
         
         # These are in joules or something, get to frequency.
+        print(eigVals)
+        print("mass",mass)
+        print("Q",Q)
+        print(self.generator.scale)
         freqs = np.sqrt(eigVals * Q / (0.5*mass)) / (2*np.pi) / self.generator.scale
         
         # convert to MHz
