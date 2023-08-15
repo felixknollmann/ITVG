@@ -290,10 +290,6 @@ class VoltageCalculator():
         eigVals = np.linalg.eig(hesh)[0]
         
         # These are in joules or something, get to frequency.
-        print(eigVals)
-        print("mass",mass)
-        print("Q",Q)
-        print(self.generator.scale)
         freqs = np.sqrt(eigVals * Q / (0.5*mass)) / (2*np.pi) / self.generator.scale
         
         # convert to MHz
@@ -537,10 +533,14 @@ class VoltageCalculator():
         return mass
 
                 
-E = VoltageCalculator()
-v1 = E.get_voltages()
-E.specify_fixed_voltages({16:-24})
-v2 = E.get_voltages()
-v3 = {k:i-j for k,i,j in zip(v1.keys(),v1.values(),v2.values())}
-E.get_coefficients(v3)
-out = E.get_trap_frequency((0,0,50),v1,{'RF':(50,37)},'sr88')
+# E = VoltageCalculator()
+# v1 = E.get_voltages()
+# print("v1",v1)
+# E.specify_fixed_voltages({16:-24})
+# v2 = E.get_voltages()
+# print("v2",v2)
+# v3 = {k:i-j for k,i,j in zip(v1.keys(),v1.values(),v2.values())}
+# print("v3 aka diffs",v3)
+# c3 = E.get_coefficients(v3)
+# print("v3 coeffs",c3)
+# out = E.get_trap_frequency((0,0,50),v1,{'RF':(50,37)},'sr88')

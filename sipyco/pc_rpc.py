@@ -205,7 +205,7 @@ class AsyncioClient:
         self.__target_names = None
         self.__description = None
 
-    async def connect_rpc(self, host, port, target_name):
+    async def connect_rpc(self, host, port, target_name=AutoTarget):
         """Connects to the server. This cannot be done in __init__ because
         this method is a coroutine. See :class:`sipyco.pc_rpc.Client` for a description of the
         parameters."""
@@ -336,13 +336,17 @@ class BestEffortClient:
         else:
             self.__socket = socket.create_connection(
                 (self.__host, self.__port), timeout)
-            self.__socket.settimeout(None)
         self.__socket.sendall(_init_string)
         server_identification = self.__recv()
         target_name = _validate_target_name(self.__target_name,
                                             server_identification["targets"])
         self.__socket.sendall((target_name + "\n").encode())
         self.__valid_methods = self.__recv()
+
+        # Only after the initial handshake is complete, disable the socket
+        # timeout (if any). Otherwise, the constructor can block forever if a
+        # server accepts the connection but does not respond.
+        self.__socket.settimeout(None)
 
     def __start_conretry(self):
         self.__conretry_thread = threading.Thread(target=self.__conretry)
@@ -521,7 +525,7 @@ class Server(_AsyncioServer):
             await self._noparallel.acquire()
         try:
             if obj["action"] == "get_rpc_method_list":
-                members = inspect.getmembers(target, inspect.ismethod)
+                members = inspect.getmembers(target, callable)
                 doc = {
                     "docstring": inspect.getdoc(target),
                     "methods": {}
@@ -569,8 +573,13 @@ class Server(_AsyncioServer):
                 "status": "ok",
                 "ret": await self._process_action(target, obj)
             })
-        except (asyncio.CancelledError, SystemExit):
+        except asyncio.CancelledError:
             raise
+        except SystemExit:
+            if hasattr(self, "_terminate_request"):
+                self._terminate_request.set()
+            else:
+                raise
         except:
             return pyon.encode({
                 "status": "failed",
@@ -601,7 +610,7 @@ class Server(_AsyncioServer):
             if callable(target):
                 target = target()
 
-            valid_methods = inspect.getmembers(target, inspect.ismethod)
+            valid_methods = inspect.getmembers(target, callable)
             valid_methods = {m[0] for m in valid_methods}
             if self.builtin_terminate:
                 valid_methods.add("terminate")
@@ -613,6 +622,8 @@ class Server(_AsyncioServer):
                     break
                 reply = await self._process_and_pyonize(target,
                                                         pyon.decode(line.decode()))
+                if reply is None:
+                    return
                 writer.write((reply + "\n").encode())
         except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
             # May happens on Windows when client disconnects
@@ -624,7 +635,7 @@ class Server(_AsyncioServer):
         await self._terminate_request.wait()
 
 
-def simple_server_loop(targets, host, port, description=None, loop=None):
+def simple_server_loop(targets, host, port, description=None, *, loop=None):
     """Runs a server until an exception is raised (e.g. the user hits Ctrl-C)
     or termination is requested by a client.
 
