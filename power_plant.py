@@ -56,7 +56,7 @@ class PowerPlant():
                 if os.name == 'nt':
                     gridfilePath = 'N:\\Programs\\Ions Share\\TrapFiles\\LL Standard Traps\\GridFiles'
                 elif os.name == 'posix':
-                    gridfilePath = '/home/ions/Documents/quanta-ndsp/ITVG/gridfiles/AngleTrap'
+                    gridfilePath = r'/home/quanta/Documents/github/ITVG/gridfiles/CMRGDS'
             else:
                 logging.warning('no default grid path specified for voltage NDSPs on this machine.')
                 return
