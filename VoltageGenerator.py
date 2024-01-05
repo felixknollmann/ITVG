@@ -257,6 +257,7 @@ class VoltageGenerator():
         for space, r_coord, fit_range in zip(self.spaces, r[0], self.fit_ranges):
             if not space[0]<r_coord<space[-1]:
                 raise ValueError(f"Coordinates {R} not in bounds")
+            # commenting this to allow us to move the trap center outside the grid file bounds.
 
             in_range_mask = abs(space - r_coord) <= fit_range
             coords_array.append(space[in_range_mask])
