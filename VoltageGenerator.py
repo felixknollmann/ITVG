@@ -133,7 +133,7 @@ class VoltageGenerator():
         interpolators = {}
         spaces_known = False
         print("Importing electrodes...", end = "")
-        # first = True
+        first = True
         for fname,electrode_num in zip(allGridFiles,GridNumbers):
             print(electrode_num, end = " ")
 
@@ -156,11 +156,16 @@ class VoltageGenerator():
                 # Setup the interpolators.
                 interp_data = potential_arr[:, 3].reshape(dimensions, order='F')
                 """key line"""
-                # if first:
-                #     print(spaces)
-                #     print(interp_data)
-                #     first = False
-                interpolator = RegularGridInterpolator(spaces, interp_data,method='cubic')
+                if first:
+                    print(len(spaces))
+                    print(len(spaces[0]))
+                    print(len(spaces[1]))
+                    print(len(spaces[2]))
+                    print(interp_data.shape)
+                    print(spaces)
+                    print(interp_data)
+                    first = False
+                interpolator = RegularGridInterpolator(spaces, interp_data,method='linear')
                 interpolators[electrode_num] = interpolator
         
         self.unit_potentials = interpolators
