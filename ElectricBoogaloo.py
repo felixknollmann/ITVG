@@ -60,7 +60,8 @@ class VoltageCalculator():
     def __init__(self,generator=None,map='default', rf={'RF':(0,0)}, ion=''):
         if generator==None:
             # self.generator = vg.VoltageGenerator(r'N:\Programs\Ions Share\TrapFiles\LL Standard Traps\GridFiles')
-            self.generator = vg.VoltageGenerator(r'/home/quanta/Documents/github/ITVG/gridfiles/CMRGDS')
+            # self.generator = vg.VoltageGenerator(r'/home/quanta/Documents/github/ITVG/gridfiles/CMRGDS')
+            self.generator = vg.VoltageGenerator(r'/Users/felix/Documents/GitHub/ITVG/gridfiles/CMRGDS')
         else:
             self.generator = generator
         if map=='default':
