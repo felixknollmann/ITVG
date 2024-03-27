@@ -89,7 +89,7 @@ class Controller:
     def main(self):
         logging.debug('In the main method of acquisition.py')
         args = self.get_argparser().parse_args()
-        #common_args.init_logger_from_args(args)
+        common_args.init_logger_from_args(args)
         dev = self.driver()
         dev.start()
         logging.debug('os.name is '+os.name+'.')

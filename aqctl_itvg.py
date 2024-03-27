@@ -9,6 +9,7 @@ aqctl = acquisition.Controller(
     driver=PowerPlant, 
     descrip="Ion Trap Voltage Generation",
     port=3275,
+    ip = "192.168.5.237"
     )
 
 aqctl.main()
