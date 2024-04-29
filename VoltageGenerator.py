@@ -164,6 +164,13 @@ class VoltageGenerator():
                     print(interp_data.shape)
                     print(spaces)
                     print(interp_data)
+                    # save spaces and interp_data for the first electrode as a .txt file
+                    np.savetxt('spaces.csv', spaces[1], delimiter=',')
+                    interp_for_print = interp_data.tolist()
+                    with open('interp_data.csv', 'w', newline='') as csvfile:
+                        writer = csv.writer(csvfile, delimiter=',')
+                        writer.writerows(interp_for_print)
+                    # np.savetxt('interp_data.txt', interp_for_print, delimiter=',')
                     first = False
                 interpolator = RegularGridInterpolator(spaces, interp_data,method='linear')
                 interpolators[electrode_num] = interpolator
@@ -174,6 +181,7 @@ class VoltageGenerator():
         # pickle is python's compact and general object to file caching system.    
         with open(join(self.grid_path,'savefields.dat'),'wb') as f:
             pickle.dump((interpolators,spaces),f)
+        return interp_data, spaces
 
     def cartesian_product_ysort(self,xpts, ypts, zpts):
         """
@@ -284,7 +292,7 @@ class VoltageGenerator():
         f_pinv = la.pinv(f_matrix_transpose)  # pinv commutes with transposition
         coeff_fit = np.dot(f_pinv, pot)
 
-        return coeff_fit
+        return coeff_fit#, pot
 
     def generateCMatrixPoint(self, R):
         """
