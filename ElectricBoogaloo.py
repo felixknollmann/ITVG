@@ -9,7 +9,6 @@ import logging
 
 from math import tan as tan
 import  VoltageGenerator as vg
-from test_data import cases
 
 
 
@@ -59,7 +58,7 @@ class VoltageCalculator():
 
     def __init__(self,generator=None,map='default', rf={'RF':(0,0)}, ion=''):
         if generator==None:
-            self.generator = vg.VoltageGenerator(r'N:\Programs\Ions Share\TrapFiles\LL Standard Traps\GridFiles')
+            self.generator = vg.VoltageGenerator("/home/ions/Documents/quanta-ndsp/ITVG/gridfiles/AngleTrap")
         else:
             self.generator = generator
         if map=='default':
@@ -285,7 +284,16 @@ class VoltageCalculator():
         coeffStrs = ['xx','xy','xz','yy','yz','zz']
         dcCoeffs = self.get_coefficients(voltages,coeffStrs)
         combined = pseudoCoeffs + np.array([dcCoeffs[c] for c in coeffStrs])
-        hesh = combined[[[0,1,2],[1,3,4],[2,4,5]]]
+        
+
+        hesh = np.array([
+            [combined[0], combined[1], combined[2]],
+            [combined[1], combined[3], combined[4]],
+            [combined[2], combined[4], combined[5]]
+            ])
+
+
+        #hesh = combined[tuple([[0,1,2],[1,3,4],[2,4,5]])]
         eigVals = np.linalg.eig(hesh)[0]
         
         # These are in joules or something, get to frequency.
@@ -516,17 +524,19 @@ class VoltageCalculator():
 
         amu = 1.66053904e-27  # in kg
         massELEC = 5.485799e-4 # in amu
-        match ion.lower():
-            case 'be9':
-                mass = 9.01218
-            case 'ca40':
-                mass = 39.96259
-            case 'sr88':
-                mass = 87.90561
-            case 'ba138':
-                mass = 137.90525
-            case 'yb171':
-                mass = 170.93632 
+        
+        name = ion.lower()
+        if name == 'be9':
+            mass = 9.01218
+        elif name == 'ca40':
+            mass = 39.96259
+        elif name == 'sr88':
+            mass = 87.90561
+        elif name == 'ba138':
+            mass = 137.90525
+        elif name == 'yb171':
+            mass = 170.93632 
+        
         mass -= massELEC
         mass *= amu
         return mass
