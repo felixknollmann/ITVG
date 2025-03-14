@@ -70,7 +70,7 @@ class VoltageCalculator():
 
         self.ion = ion
 
-    def get_standard_voltages(self, R=[(0,0,50)], trap_freq=1.3, radial_sep=3.5, shims=[(0,0,0)], angle=30, ion='',relax_yz=False):
+    def get_standard_voltages(self, R=[(0,0,50)], trap_freq=1.3, radial_sep=3.5, shims=[(0,0,0)], angle=30, ion='',relax_yz=False, xy_shim=0.0):
         """
         Returns voltages under standard preferences regarding the taylor expansion 
         of the potential in the vicinity of the ion. These include: 
@@ -97,7 +97,7 @@ class VoltageCalculator():
         xx, zz = -yy*(radial_sep+1/2), yy*(radial_sep-1/2)
         xx, xz, zz = self.rotate_coeffs(angle*np.pi/180,xx,0,zz)
 
-        constraints = [[('x', s[0]), ('y', s[1]), ('z', s[2]), ('xx',xx), ('xy', 0), ('xz', xz), ('yy', yy), ('yz', 0)] for s in shims]
+        constraints = [[('x', s[0]), ('y', s[1]), ('z', s[2]), ('xx',xx), ('xy', xy_shim), ('xz', xz), ('yy', yy), ('yz', 0)] for s in shims]
         if relax_yz:
             for c in constraints:
                 c.remove(('yz',0)) 
