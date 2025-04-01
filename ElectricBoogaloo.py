@@ -9,7 +9,6 @@ import logging
 
 from math import tan as tan
 import  VoltageGenerator as vg
-# from test_data import cases
 
 
 
@@ -28,7 +27,7 @@ def sort_constraints(cons):
     Sorts constraints takes an array of constraint arrays for each taylor expansion point.
     Each constraint array contains constraint tuples.
     Each constraint tuple is of the form ('www',val) where 'www' is a taylor monomial
-    consisting of products of x,y, or z, and val is the magnitude of the constraint in
+    consisting of products of x,y, or z, and val is the value of the constraint in
     units of Volts/m^N/scale^N where N is the length of 'www'.
     
     This function sorts the constraints into the order expected internally by the matrix
@@ -288,6 +287,7 @@ class VoltageCalculator():
         dcCoeffs = self.get_coefficients(voltages,coeffStrs)
         combined = pseudoCoeffs + np.array([dcCoeffs[c] for c in coeffStrs])
         hesh = combined[[[0,1,2],[1,3,4],[2,4,5]]]
+
         eigVals = np.linalg.eig(hesh)[0]
         
         # These are in joules or something, get to frequency.
@@ -533,15 +533,13 @@ class VoltageCalculator():
         mass *= amu
         return mass
 
-                
-# E = VoltageCalculator()
-# v1 = E.get_voltages()
-# print("v1",v1)
-# E.specify_fixed_voltages({16:-24})
-# v2 = E.get_voltages()
-# print("v2",v2)
-# v3 = {k:i-j for k,i,j in zip(v1.keys(),v1.values(),v2.values())}
-# print("v3 aka diffs",v3)
-# c3 = E.get_coefficients(v3)
-# print("v3 coeffs",c3)
-# out = E.get_trap_frequency((0,0,50),v1,{'RF':(50,37)},'sr88')
+ 
+E = VoltageCalculator()
+v1 = E.get_voltages()
+E.specify_fixed_voltages({16:-24})
+v2 = E.get_voltages()
+v3 = {k:i-j for k,i,j in zip(v1.keys(),v1.values(),v2.values())}
+E.get_coefficients(v3)
+#E.get_voltages(R=[(0,1,50)])
+#print(E.get_voltages(R=[(0,1.00001,50)])[1]-E.get_voltages(R=[(0,1,50)])[1])
+out = E.get_trap_frequency((0,0,50),v1,{'RF':(50,37)},'sr88')

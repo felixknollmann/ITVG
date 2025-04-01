@@ -42,7 +42,7 @@ class VoltageGenerator():
     expansions of the RF electrode contained in said CMatrix, without any
     need to directly import or interpolate electric field information.
     """
-    def __init__(self, grid_path, scale=1e-6, fit_ranges=[5,10,5], order=2):
+    def __init__(self, grid_path, scale=1e-6, fit_ranges=[3,3,3], order=2):
         """
         grid_path must be specified.
         
@@ -272,13 +272,17 @@ class VoltageGenerator():
         r = np.array(R).reshape(-1, 3)
         assert r.shape == (1, 3)
 
+        # Accumulate all coordinates where the unit potentials will be evaluated.
+        # Need a grid centered on target point that doesn't exceed boundaries.
         coords_array = []
         for space, r_coord, fit_range in zip(self.spaces, r[0], self.fit_ranges):
             if not space[0]<r_coord<space[-1]:
                 raise ValueError(f"Coordinates {R} not in bounds")
-
-            in_range_mask = abs(space - r_coord) <= fit_range
-            coords_array.append(space[in_range_mask])
+            spacing = space[1]-space[0]
+            useful_array = np.linspace(r_coord - fit_range*spacing,r_coord + fit_range*spacing, 2*fit_range+1)
+            useful_array = useful_array[useful_array < max(space)]
+            useful_array = useful_array[useful_array > min(space)]
+            coords_array.append(useful_array)
         xpts, ypts, zpts = coords_array
 
         # cartesian product, but sorted first by y, then z, then x.
