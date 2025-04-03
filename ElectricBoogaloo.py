@@ -532,12 +532,12 @@ class VoltageCalculator():
         return mass
 
  
-E = VoltageCalculator()
-v1 = E.get_voltages()
-E.specify_fixed_voltages({16:-24})
-v2 = E.get_voltages()
-v3 = {k:i-j for k,i,j in zip(v1.keys(),v1.values(),v2.values())}
-E.get_coefficients(v3)
-#E.get_voltages(R=[(0,1,50)])
-#print(E.get_voltages(R=[(0,1.00001,50)])[1]-E.get_voltages(R=[(0,1,50)])[1])
-out = E.get_trap_frequency((0,0,50),v1,{'RF':(50,37)},'sr88')
+# E = VoltageCalculator()
+# v1 = E.get_voltages()
+# E.specify_fixed_voltages({16:-24})
+# v2 = E.get_voltages()
+# v3 = {k:i-j for k,i,j in zip(v1.keys(),v1.values(),v2.values())}
+# E.get_coefficients(v3)
+# #E.get_voltages(R=[(0,1,50)])
+# #print(E.get_voltages(R=[(0,1.00001,50)])[1]-E.get_voltages(R=[(0,1,50)])[1])
+# out = E.get_trap_frequency((0,0,50),v1,{'RF':(50,37)},'sr88')
