@@ -56,10 +56,10 @@ def getColor(elec,value):
     return cmap((value-l)/(h-l))
 
 # Setup a figure with two axes, the left taller than the right.
-fig, (ax0, ax1) = plt.subplots(1, 2, width_ratios=[1, 2], figsize=(10, 8))
+fig, (ax0, ax1) = plt.subplots(1, 2, width_ratios=[1, 2], figsize=(12, 8))
 
 # wspace adds some extra space between them for all the legends.
-plt.subplots_adjust(wspace=0.5)
+plt.subplots_adjust(wspace=0.3)
 
 # suptitle is the overarching title for all subplots
 fig.suptitle(f'Tune Tilt Angle = {0}$^\circ$')
@@ -81,17 +81,17 @@ def animate(a):
     ax0.set_ylabel('Y axis (micron)')
 
     # Create rectangle patches for electrodes, color according to their range over angles.
-    # I couldn't exactly remember the RF rail width in the Lincoln Standard, so I guessed.
-    # TODO. Put in the exact geometry.
-    #  Okay- rails are 13 um wide, not 12. I changed that.
-    #  But the finger electrodes are actually a full 147 um away from trap axis. Right now it's only 70 um in the figure.
-    #  I'll leave this wrong for now so I don't have to totally rejigger the figure. But it's noted here.
+    # By the way the geometry is correct to the micron for the LL standard:
+    #  Fingers begin 147 um away from trap axis.
+    #  Central rails are 13 um wide.
+    #  Finger pitch is 120 um.
+    #
     for elec in range(1,10): # Do one side of the trap bottom to top
         col = getColor(elec-1,npvoltages[int(a/5),elec-1])
         col_r = tuple([1-c for c in col[:-1]]+[1])
-        rect = patches.Rectangle((70, -660+elec*120), 120, 120, facecolor=col, edgecolor="black", linewidth=2)
+        rect = patches.Rectangle((147, -660+elec*120), 120, 120, facecolor=col, edgecolor="black", linewidth=2)
         ax0.add_patch(rect)
-        ax0.text(x=120, y=-600+elec*120, s=f'{npvoltages[int(a/5),elec-1]:.1f}', ha='center', va='center', color=col_r)
+        ax0.text(x=197, y=-600+elec*120, s=f'{npvoltages[int(a/5),elec-1]:.1f}', ha='center', va='center', color=col_r)
 
     for elec in [10,11]: # Do the rails
         col = getColor(elec-1,npvoltages[int(a/5),elec-1])
@@ -103,12 +103,12 @@ def animate(a):
     for elec in range(12,21): # Do the other side top to bottom
         col = getColor(elec-1,npvoltages[int(a/5),elec-1])
         col_r = tuple([1-c for c in col[:-1]]+[1])
-        rect = patches.Rectangle((-190, 540-(elec-11)*120), 120, 120, facecolor=col, edgecolor="black", linewidth=2)
+        rect = patches.Rectangle((-120-147, 540-(elec-11)*120), 120, 120, facecolor=col, edgecolor="black", linewidth=2)
         ax0.add_patch(rect)
-        ax0.text(x=-120, y=600-(elec-11)*120, s=f'{npvoltages[int(a/5),elec-1]:.1f}', ha='center', va='center', color=col_r)
+        ax0.text(x=-197, y=600-(elec-11)*120, s=f'{npvoltages[int(a/5),elec-1]:.1f}', ha='center', va='center', color=col_r)
 
     # Set plot limits
-    ax0.set_xlim(-170, 170)
+    ax0.set_xlim(-247, 247)
     ax0.set_ylim(-530, 530)
 
     # Now I want a plot that shows the angle of the trap.
@@ -141,6 +141,9 @@ def animate(a):
     # Here's the actual plot. Note I've fixed levels to run from -20 to +20 mV.
     ax1.contourf(x,z,pot, levels = np.linspace(-.02,.02,9))
 
+# # Just look at a frame first
+# animate(30)
+# plt.show()
 
 # This defines an animation based on evaluations of the animate function
 ani = animation.FuncAnimation(fig, animate, range(0,180,5), interval=500, blit=False, repeat=True)
