@@ -49,6 +49,7 @@ npvoltages = np.array(unpackvoltages)
 lowRange = np.min(npvoltages,0)
 hiRange = np.max(npvoltages,0)
 
+# Function to decide color based on the range for that electrode
 def getColor(elec,value):
     h = hiRange[elec]
     l = lowRange[elec]
@@ -82,6 +83,9 @@ def animate(a):
     # Create rectangle patches for electrodes, color according to their range over angles.
     # I couldn't exactly remember the RF rail width in the Lincoln Standard, so I guessed.
     # TODO. Put in the exact geometry.
+    #  Okay- rails are 13 um wide, not 12. I changed that.
+    #  But the finger electrodes are actually a full 147 um away from trap axis. Right now it's only 70 um in the figure.
+    #  I'll leave this wrong for now so I don't have to totally rejigger the figure. But it's noted here.
     for elec in range(1,10): # Do one side of the trap bottom to top
         col = getColor(elec-1,npvoltages[int(a/5),elec-1])
         col_r = tuple([1-c for c in col[:-1]]+[1])
@@ -92,7 +96,7 @@ def animate(a):
     for elec in [10,11]: # Do the rails
         col = getColor(elec-1,npvoltages[int(a/5),elec-1])
         col_r = tuple([1-c for c in col[:-1]]+[1])
-        rect = patches.Rectangle((2-(elec-10)*16,-540), 12, 1080, facecolor=col, edgecolor="black", linewidth=2)
+        rect = patches.Rectangle((2-(elec-10)*17,-540), 13, 1080, facecolor=col, edgecolor="black", linewidth=2)
         ax0.add_patch(rect)
         ax0.text(x=-(elec-10.5)*90, y=-510, s=f'{npvoltages[int(a/5),elec-1]:.1f}', ha='center', va='center', color="black")
 

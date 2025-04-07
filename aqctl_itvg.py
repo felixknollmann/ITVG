@@ -8,7 +8,7 @@ from power_plant import PowerPlant
 aqctl = acquisition.Controller(
     driver=PowerPlant, 
     descrip="Ion Trap Voltage Generation",
-    port=3275,
+    port=3278,
     )
 
 aqctl.main()
