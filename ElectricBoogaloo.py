@@ -314,6 +314,12 @@ class VoltageCalculator():
         be tuples of control voltage labels in the case where several
         control voltages are sent to the same electrode group, as happens
         in some cases for wirebonding redundancy.
+
+        In cases where it is useful to define a key that doesn't map to
+        any electrode in ITVG, the value for that key may be an empty list.
+        In this case any generated voltage maps will specify that key's
+        voltage as zero. This could be useful if there are unconnected ADC
+        channels but one still wants their voltage set to something.
         
         Each ITVG electrode may appear only once in the mapping dictionary.
         If this condition is violated, an exception is raised. The need for

@@ -39,7 +39,7 @@ class PowerPlant():
         # will be copied over.
         self.hasSession = False
 
-    def define_session(self, alias = 'lincoln-standard', gridfilePath = '', scale=1e-6, order=2, fit_ranges=(5,10,5),
+    def define_session(self, alias = 'lincoln-standard', gridfilePath = '', scale=1e-6, order=2, fit_ranges=(3,3,3),
                        map='default'):
         '''
         A session definition includes a lookup alias to be used on 
