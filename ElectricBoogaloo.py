@@ -70,7 +70,7 @@ class VoltageCalculator():
 
         self.ion = ion
 
-    def get_standard_voltages(self, R=[(0,0,50)], trap_freq=1.3, radial_sep=3.5, shims=[(0,0,0)], angle=30, ion='',relax_yz=False):
+    def get_standard_voltages(self, R=[(0,0,50)], trap_freq=1.3, radial_sep=3.5, shims=[(0,0,0)], angle=30, ion='sr88',relax_yz=False):
         """
         Returns voltages under standard preferences regarding the taylor expansion 
         of the potential in the vicinity of the ion. These include: 
@@ -216,7 +216,7 @@ class VoltageCalculator():
         coeffVals = C.dot(voltages)
         return {k:v for k,v in zip(coeffs,coeffVals)}
     
-    def get_trap_frequency(self, R, voltages, rf={'RF':(0,0)}, ion=''):
+    def get_trap_frequency(self, R, voltages, rf={'RF':(0,0)}, ion='sr88'):
         """
         This function takes the pseudopotential into account and uses it to compute the
         expected trapping frequencies. There's an extra factor of 2 in here that I don't
@@ -390,10 +390,11 @@ class VoltageCalculator():
         """
         if hasattr(self,'fixed'):
             if fixed!=self.fixed:
-                logging.warning(f"Fixed voltages previously set. Overwriting.")
+                logging.warning(f"Fixed voltages previously set. Appending.")
             else:
                 return
-        self.fixed = {}
+        else:
+            self.fixed = {}
         for k,v in fixed.items():
             if k not in self.map:
                 logging.warning(f"Key '{k}' fixed to {fixed[k]} not found, ignoring.")
@@ -506,18 +507,10 @@ class VoltageCalculator():
         Assumes singly ionized case, accounts for electron mass.
         Ionization energy not significant, typically of order <1e-8 amu.
         """
-        if ion=='':
-            if self.ion=='':
-                logging.warning('No Ion specified, assigning Sr88 for this calculator.')
-                ion='Sr88'
-                self.ion = ion.lower()
-            else:
-                ion = self.ion
-        elif self.ion!=ion.lower():
-            if self.ion!='':
-                logging.warning(f'Ion "{ion}" specified to get_trap_frequency '
-                                f'different than previously stored: "{self.ion}". '
-                                'Overwriting.')
+        if self.ion!=ion.lower():
+            logging.warning(f'Ion "{ion}" specified to get_trap_frequency '
+                            f'different than previously stored: "{self.ion}". '
+                            'Overwriting.')
             self.ion = ion.lower()
 
         amu = 1.66053904e-27  # in kg
@@ -532,14 +525,17 @@ class VoltageCalculator():
             case 'ba138':
                 mass = 137.90525
             case 'yb171':
-                mass = 170.93632 
+                mass = 170.93632
+            case _:
+                logging.warning('No Ion specified, assigning Sr88 for this calculator.')
+                mass = 87.90561
         mass -= massELEC
         mass *= amu
         return mass
 
  
-# E = VoltageCalculator()
-# v1 = E.get_voltages()
+E = VoltageCalculator()
+v1 = E.get_voltages()
 # E.specify_fixed_voltages({16:-24})
 # v2 = E.get_voltages()
 # v3 = {k:i-j for k,i,j in zip(v1.keys(),v1.values(),v2.values())}
