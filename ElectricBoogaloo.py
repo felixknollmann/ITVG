@@ -534,8 +534,8 @@ class VoltageCalculator():
         return mass
 
  
-E = VoltageCalculator()
-v1 = E.get_voltages()
+# E = VoltageCalculator()
+# v1 = E.get_voltages()
 # E.specify_fixed_voltages({16:-24})
 # v2 = E.get_voltages()
 # v3 = {k:i-j for k,i,j in zip(v1.keys(),v1.values(),v2.values())}
