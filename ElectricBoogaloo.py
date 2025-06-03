@@ -10,9 +10,7 @@ import logging
 from math import tan as tan
 import  VoltageGenerator as vg
 
-
-
-
+from scipy.interpolate import RegularGridInterpolator
 
 # Generate a function map specifying the ordering of basis functions.
 # These basis functions are used in the computation of directional
@@ -216,6 +214,110 @@ class VoltageCalculator():
         coeffVals = C.dot(voltages)
         return {k:v for k,v in zip(coeffs,coeffVals)}
     
+    def get_grid_of_points(self, x_values, y_values, z_values):
+        """
+        Returns a y-sorted array of [x, y, z] values of points in 3D space, given by the supplied ranges of x, y, and z values.
+        Pass a length-one list ([val]) for any parameter for lower-dimensional cases. 
+        """
+        return self.generator.cartesian_product_ysort(x_values, y_values, z_values)
+
+    def get_potential_on_grid(self, voltage_map, eval_points):
+        """
+        Given a set of voltages and a grid of points, returns the potential at each point.
+        The potential is calculated as the sum of the potentials from each electrode, weighted by the voltage on that electrode.
+        TODO: Make this play nicely with more complicated mappings of electrodes, and not just ignore RF.
+        """
+        electrode_map = self.map
+
+        pot_arr = np.array([np.sum([self.generator.unit_potentials[electrode](eval_points)
+                    for electrode in electrode_map[e]], axis=0) for e in electrode_map])
+        if isinstance(voltage_map, list):
+            computed = []
+            for vm in voltage_map:
+                voltages = np.array([vm[k] for k in electrode_map])
+                computed.append(pot_arr.T @ voltages)
+            return computed
+        voltages = np.array([voltage_map[k] for k in electrode_map])
+        return pot_arr.T @ voltages
+    
+    def get_potential_interpolator(self, eval_potential, x_vals=[0], y_vals=[0], z_vals=[50], eval_times=[0], method='cubic'):
+        """
+        Returns a function that can be used to interpolate the potential at arbitrary points (and times).
+        The function takes a single argument, which is an array of points, and returns the potential at those points.
+        The method can be 'linear', 'nearest', 'zero', 'slinear', 'quadratic', 'cubic', or 'quintic'.
+        If eval_times is a single value, the function takes only spatial coordinates and only interpolates in space.
+        If eval_times is a list, the function takes spatial and time coordinates and interpolates in both space and time.
+        """
+        eval_points = [np.asarray(x_vals), np.asarray(y_vals), np.asarray(z_vals)]
+        vary_indices = [i for i in range(len(eval_points)) if not np.allclose(eval_points[i], eval_points[i][0])]
+
+        eval_points = tuple([eval_points[i] for i in vary_indices])
+        eval_potential = np.asarray(eval_potential)
+        eval_potential = np.moveaxis(eval_potential, 0, -1)
+        eval_times = np.asarray(eval_times)
+
+        if eval_times.size > 1:
+            eval_points = tuple(list(eval_points) + [eval_times])
+
+        interpolator = RegularGridInterpolator(eval_points, eval_potential, method=method)
+
+        def interp_func(R):
+            R = np.asarray(R)
+            local_vary_indices = list(vary_indices)
+            if len(eval_times) == 1:
+                R = R[:, local_vary_indices]
+            else:
+                local_vary_indices = local_vary_indices + [3] # Add time axis
+                R = R[:, local_vary_indices]
+    
+            return interpolator(R)
+        
+        return interp_func
+
+    # def interpolate_potential(self, eval_potential, eval_points, R=[(0, 0, 50)], eval_times=0, times=0, method='cubic'):
+    #     """
+    #     Interpolates the potential to non-grid points using the specified method.
+    #     Optionally interpolates between multiple time points.
+    #     The method can be 'linear', 'nearest', 'zero', 'slinear', 'quadratic', 'cubic', or 'quintic'.
+    #     Given a grid (eval_points) and the potential at those points (eval_potential), the function 
+    #     returns the potential evaluated at the specified points (R). For time interpolation, supply
+    #     a list for eval_potential, eval_points, and times.
+    #     """
+    #     R = np.asarray(R)
+    #     times = np.asarray(times)
+    #     eval_times = np.asarray(eval_times)
+    #     eval_points = np.asarray(eval_points)
+
+    #     # Determine which dimensions vary in the evaluation grid.
+    #     vary_indices = [i for i in range(eval_points.shape[1]) if not np.allclose(eval_points[:, i], eval_points[0, i])]
+
+    #     # If some axes are constant, drop them from both eval_points and R.
+    #     if len(vary_indices) < eval_points.shape[1]:
+    #         eval_points = eval_points[:, vary_indices]
+    #         if R.ndim == 1:
+    #             R = R[vary_indices]
+    #         else:
+    #             R = R[:, vary_indices]
+
+    #     if eval_times.size == 1:
+    #         # Only interpolate in space, not time
+    #         if eval_points.shape[1] > 2 and method not in ['linear', 'nearest']:
+    #             raise ValueError("For interpolation over more than 2 dimensions, only 'linear' or 'nearest' interpolation methods are supported.")
+    #         interp_data = griddata(eval_points, eval_potential, R, method=method)
+    #         return interp_data
+    #     else:
+    #         # Interpolate for each time
+    #         # Convert eval_points from 3-vectors to 4-vectors by appending the corresponding time.
+    #         new_eval_points = np.array([ [*pt, t] for pt, t in zip(eval_points, eval_times)])
+    #         print(new_eval_points)
+    #         if new_eval_points.shape[1] > 2 and method not in ['linear', 'nearest']:
+    #             raise ValueError("For interpolation over more than 2 dimensions, only 'linear' or 'nearest' interpolation methods are supported.")
+
+    #         R = np.array([ [*r, t] for r, t in zip(R, times)])
+
+    #         interp_data = griddata(new_eval_points, eval_potential, R, method=method)
+    #         return interp_data
+
     def get_trap_frequency(self, R, voltages, rf={'RF':(0,0)}, ion=''):
         """
         This function takes the pseudopotential into account and uses it to compute the
