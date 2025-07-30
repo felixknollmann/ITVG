@@ -125,4 +125,5 @@ dmypy.json
 # Pyre type checker
 .pyre/
 
-gridfiles/WiderGridFiles/savefields_cubic_100fitrange.dat
+# Ignore all files in the WiderGridFiles directory
+gridfiles/WiderGridFiles/
