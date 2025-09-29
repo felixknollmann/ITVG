@@ -8,7 +8,11 @@ import itertools
 import logging
 
 from math import tan as tan
-import  VoltageGenerator as vg
+
+try: 
+    import VoltageGenerator as vg
+except ModuleNotFoundError:
+    from . import VoltageGenerator as vg
 
 
 

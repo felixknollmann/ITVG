@@ -1,1 +1,3 @@
-import ElectricBoogaloo
+__all__ = ["ElectricBoogaloo", "VoltageGenerator"]
+from . import ElectricBoogaloo
+from . import VoltageGenerator
