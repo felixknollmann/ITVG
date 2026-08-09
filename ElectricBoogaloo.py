@@ -56,11 +56,11 @@ class VoltageCalculator():
     between electrode voltages and taylor coefficients.
     """
 
-    def __init__(self,generator=None,map='default', rf={'RF':(0,0)}, ion=''):
+    def __init__(self,generator=None,map='default', rf={'RF':(0,0)}, ion='', fit_ranges=[3,3,3]):
         if generator==None:
             # self.generator = vg.VoltageGenerator(r'N:\Programs\Ions Share\TrapFiles\LL Standard Traps\GridFiles')
             # self.generator = vg.VoltageGenerator(r'/home/quanta/Documents/github/ITVG/gridfiles/CMRGDS')
-            self.generator = vg.VoltageGenerator(r'/Users/felix/Documents/GitHub/ITVG/gridfiles/CMRGDS')
+            self.generator = vg.VoltageGenerator(r'/Users/felix/Documents/GitHub/ITVG/gridfiles/CMRGDS',fit_ranges=fit_ranges)
         else:
             self.generator = generator
         if map=='default':
@@ -288,14 +288,36 @@ class VoltageCalculator():
         combined = pseudoCoeffs + np.array([dcCoeffs[c] for c in coeffStrs])
         hesh = combined[[[0,1,2],[1,3,4],[2,4,5]]]
 
-        eigVals = np.linalg.eig(hesh)[0]
+        # eigVals = np.linalg.eig(hesh)[0]
         
-        # These are in joules or something, get to frequency.
+        # # These are in joules or something, get to frequency.
+        # freqs = np.sqrt(eigVals * Q / (0.5*mass)) / (2*np.pi) / self.generator.scale
+        
+        # # convert to MHz
+        # freqs *= 1e-6
+        # return freqs
+
+        # Symmetric eigendecomposition: eigenvalues ascending, eigenvectors in columns
+        eigVals, eigVecs = np.linalg.eigh(hesh)
+
+        # Index of largest eigenvalue
+        imax = np.argmax(eigVals)
+
+        # Unit vector (in x,y,z coordinates) for the stiffest direction
+        stiff_dir = eigVecs[:, imax]   # shape (3,)
+
+        # (Optional) enforce a sign convention so it doesn't randomly flip
+        # e.g. make z component non-negative
+        if stiff_dir[2] < 0:
+            stiff_dir = -stiff_dir
+
+        # Convert curvature eigenvalues to frequencies (your convention)
         freqs = np.sqrt(eigVals * Q / (0.5*mass)) / (2*np.pi) / self.generator.scale
-        
-        # convert to MHz
-        freqs *= 1e-6
-        return freqs
+
+        freqs *= 1e-6  # MHz
+
+        return freqs, stiff_dir
+
         
     def specify_mapping(self, map, fixed={}, rf={}):
         """
